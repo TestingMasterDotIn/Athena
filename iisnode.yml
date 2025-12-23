@@ -1,0 +1,42 @@
+# iisnode configuration for Azure Web Apps
+
+# Enable logging
+loggingEnabled: true
+logDirectory: iisnode
+
+# Enable detailed error messages in development
+devErrorsEnabled: true
+
+# Node.js process settings
+nodeProcessCountPerApplication: 1
+maxConcurrentRequestsPerProcess: 1024
+maxNamedPipeConnectionRetry: 24
+namedPipeConnectionRetryDelay: 250
+maxNamedPipeConnectionPoolSize: 512
+maxNamedPipePooledConnectionAge: 30000
+asyncCompletionThreadCount: 0
+
+# Enable watching for file changes in production
+watchedFiles: *.js;iisnode.yml;web.config
+
+# Node environment
+node_env: production
+
+# Enable debugging (set to false in production)
+debuggingEnabled: false
+debugHeaderEnabled: false
+debuggerPortRange: 5058-6058
+debuggerPathSegment: debug
+
+# Recycle settings
+recycleSignalEnabled: false
+gracefulShutdownTimeout: 60000
+
+# Enable promoteServerVars for proper request handling
+promoteServerVars: LOGON_USER,HTTPS,HTTP_HOST,SERVER_PORT
+
+# Enable flushResponse for streaming
+flushResponse: false
+
+# Enable enableXFF for proper IP forwarding
+enableXFF: true
