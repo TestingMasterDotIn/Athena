@@ -28,7 +28,7 @@ import CICDHubArtifacts from "./pages/CICDHub/Artifacts";
 import CICDHubAnalytics from "./pages/CICDHub/Analytics";
 import CICDHubSettings from "./pages/CICDHub/Settings";
 import CICDHubTestResults from "./pages/CICDHub/TestResults";
-import ApiReference from "./pages/ApiReference/ApiReference";
+
 import Documentation from "./pages/Documentation/Documentation";
 import ComparePage from "./pages/Compare/ComparePage";
 
@@ -51,7 +51,7 @@ const App = () => {
                 <Route path="/" element={<Index />} />
                 <Route path="/Hub" element={<Hub />} />
                 <Route path="/compare" element={<ComparePage />} />
-                <Route path="/api-reference" element={<ApiReference />} />
+
                 <Route path="/documentation" element={<Documentation />} />
                 <Route path="/AI" element={<AIHubLayout />}>
                   <Route index element={<AIHub />} />

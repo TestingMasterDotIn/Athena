@@ -1,36 +1,27 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { ModernCarousel } from '@/components/ui/modern-carousel';
+import { Card, CardContent } from '@/components/ui/card';
 import { useData } from '@/context/DataContext';
 import {
-  FolderTree,
   Server,
   Database,
   FileText,
   TrendingUp,
-  Shield,
   ArrowRight,
   Building2,
   Zap,
   Search,
   BarChart3,
-  Globe,
   Clock,
   RefreshCw,
   Activity,
   Eye,
   Gauge,
   Target,
-  GitBranch,
   Users,
-  CheckCircle2,
-  AlertTriangle,
   XCircle,
-  Star,
   Award,
   MonitorSpeaker,
   Github,
@@ -41,7 +32,6 @@ import {
   Phone,
   MapPin,
   Heart,
-  Brain,
   FolderOpen,
   CheckCircle,
   PlayCircle,
@@ -54,11 +44,11 @@ import {
   GlowingCard,
   PulsingDot,
   TypewriterText,
-  ParticleField,
-  MorphingShape
+  ParticleField
 } from '@/components/ReactBitsAnimations';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
 import FeatureShowcase from '@/components/FeatureShowcase';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 interface PreviewReport {
   project: string;
@@ -71,31 +61,7 @@ interface PreviewReport {
 }
 
 // Helper functions for status management
-const getStatusIcon = (status: string) => {
-  switch (status) {
-    case 'passed':
-      return <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />;
-    case 'failed':
-      return <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />;
-    case 'warning':
-      return <Clock className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />;
-    default:
-      return <PlayCircle className="h-4 w-4 text-gray-500 dark:text-gray-400" />;
-  }
-};
 
-const getStatusVariant = (status: string): "default" | "secondary" | "destructive" | "outline" => {
-  switch (status) {
-    case 'passed':
-      return 'default';
-    case 'failed':
-      return 'destructive';
-    case 'warning':
-      return 'secondary';
-    default:
-      return 'outline';
-  }
-};
 
 export const LandingPage = () => {
   const navigate = useNavigate();
@@ -150,66 +116,62 @@ export const LandingPage = () => {
   const fetchPreviewData = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      // Only fetch Reports Hub data - Observability data is loaded automatically in background
-      const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-      const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
+      // Use pwHistoryService to get reports
+      const reportsList = await pwHistoryService.getReportsList();
+      const rawReports = reportsList || [];
 
-      if (response.ok) {
-        const data = await response.json();
-        const rawReports = data.reports || [];
+      // Map new API data to PreviewReport structure
+      const reports = rawReports.map((r) => {
+        // Calculate status
+        let status: 'passed' | 'failed' | 'warning' = 'warning';
+        const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);
+        if (failedCount > 0) {
+          status = 'failed';
+        } else if (r.summary.passed > 0) {
+          status = 'passed';
+        }
 
-        // Map new API data to PreviewReport structure
-        const reports = rawReports.map((r: any) => {
-          // Calculate status
-          let status = 'warning';
-          const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);
-          if (failedCount > 0) {
-            status = 'failed';
-          } else if (r.summary.passed > 0) {
-            status = 'passed';
-          }
+        // Format duration
+        const durationMs = r.summary.duration || 0;
+        const hours = Math.floor(durationMs / 3600000);
+        const minutes = Math.floor((durationMs % 3600000) / 60000);
+        const seconds = Math.floor((durationMs % 60000) / 1000);
+        let durationStr = `${seconds}s`;
+        if (hours > 0) {
+          durationStr = `${hours}hr ${minutes}min`;
+        } else if (minutes > 0) {
+          durationStr = `${minutes}min ${seconds}s`;
+        }
 
-          // Format duration
-          const durationMs = r.summary.duration || 0;
-          const hours = Math.floor(durationMs / 3600000);
-          const minutes = Math.floor((durationMs % 3600000) / 60000);
-          const seconds = Math.floor((durationMs % 60000) / 1000);
-          let durationStr = `${seconds}s`;
-          if (hours > 0) {
-            durationStr = `${hours}hr ${minutes}min`;
-          } else if (minutes > 0) {
-            durationStr = `${minutes}min ${seconds}s`;
-          }
+        return {
+          project: r.projectName,
+          name: r.folderName,
+          status: status,
+          date: r.date,
+          runIndex: r.runIndex,
+          tests: {
+            total: r.summary.total || 0,
+            passed: r.summary.passed || 0,
+            failed: failedCount,
+            skipped: r.summary.skipped || 0
+          },
+          duration: durationStr
+        };
+      });
 
-          return {
-            project: r.projectName,
-            name: r.folderName,
-            status: status,
-            date: r.date,
-            runIndex: r.runIndex,
-            tests: {
-              total: r.summary.total || 0,
-              passed: r.summary.passed || 0,
-              failed: failedCount,
-              skipped: r.summary.skipped || 0
-            },
-            duration: durationStr
-          };
-        });
+      // Calculate preview statistics
+      const projects = new Set(reports.map((r) => r.project)).size;
+      const totalReports = reports.length;
+      const passedReports = reports.filter((r) => r.status === 'passed').length;
+      const passRate = totalReports > 0 ? Math.round((passedReports / totalReports) * 100) : 0;
 
-        // Calculate preview statistics
-        const projects = new Set(reports.map((r: any) => r.project)).size;
-        const totalReports = reports.length;
-        const passedReports = reports.filter((r: any) => r.status === 'passed').length;
-        const passRate = totalReports > 0 ? Math.round((passedReports / totalReports) * 100) : 0;
+      setPreviewData({
+        reports: reports.slice(0, 3), // Show first 3 reports
+        projects,
+        totalReports,
+        passRate
+      });
 
-        setPreviewData({
-          reports: reports.slice(0, 3), // Show first 3 reports
-          projects,
-          totalReports,
-          passRate
-        });
-      }
     } catch (error) {
       console.log('Preview data fetch failed (this is normal for demo):', error);
       // Keep default empty state for demo
@@ -1001,7 +963,7 @@ export const LandingPage = () => {
                 </p>
                 <div className="flex items-center gap-3">
                   <a
-                    href=""
+                    href="https://github.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1009,7 +971,7 @@ export const LandingPage = () => {
                     <Github className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white" />
                   </a>
                   <a
-                    href=""
+                    href="https://twitter.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1017,7 +979,7 @@ export const LandingPage = () => {
                     <Twitter className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-500" />
                   </a>
                   <a
-                    href=""
+                    href="https://linkedin.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1025,7 +987,7 @@ export const LandingPage = () => {
                     <Linkedin className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-600" />
                   </a>
                   <a
-                    href=""
+                    href="mailto:support@athena.com"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
                   >
                     <Mail className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-green-500" />
@@ -1076,22 +1038,26 @@ export const LandingPage = () => {
               <div className="space-y-6">
                 <h4 className="text-lg font-light text-gray-900 dark:text-white">Resources</h4>
                 <div className="space-y-3">
-                  <button
-                    onClick={() => navigate('/documentation')}
+                  <a
+                    href="/Reports/documentation"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group w-full text-left"
                   >
                     <FileText className="h-4 w-4" />
                     Documentation
                     <ArrowRight className="h-3 w-3 group-hover:translate-x-1 transition-transform" />
-                  </button>
-                  <button
-                    onClick={() => navigate('/api-reference')}
+                  </a>
+                  <a
+                    href="/Reports/documentation?section=api-dependencies"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group w-full text-left"
                   >
                     <Server className="h-4 w-4" />
                     API Reference
                     <ArrowRight className="h-3 w-3 group-hover:translate-x-1 transition-transform" />
-                  </button>
+                  </a>
                   <a
                     href=""
                     target="_blank"
@@ -1124,7 +1090,7 @@ export const LandingPage = () => {
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group"
                   >
                     <Mail className="h-4 w-4" />
-                    {/* support@testingmaster.com */}
+                    {/* support@athena.com */}
                   </a>
                   <a
                     href="tel:+1-800-0000-0000"
@@ -1161,11 +1127,11 @@ export const LandingPage = () => {
                 <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
                   <span>© 2025 Athena Intelligence Hub</span>
                   <span className="hidden md:inline">•</span>
-                  <a href="/privacy" className="hover:text-blue-500 transition-colors">Privacy Policy</a>
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Privacy Policy</a>
                   <span className="hidden md:inline">•</span>
-                  <a href="/terms" className="hover:text-blue-500 transition-colors">Terms of Service</a>
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Terms of Service</a>
                   <span className="hidden md:inline">•</span>
-                  <a href="/security" className="hover:text-blue-500 transition-colors">Security</a>
+                  <a href="/security" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Security</a>
                 </div>
 
                 <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">

@@ -1,27 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Calendar } from '@/components/ui/calendar';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { pwHistoryService } from '@/services/pwHistoryService';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar as CalendarIcon, Search, FolderOpen, PlayCircle, CheckCircle, XCircle, Clock, Home, RefreshCw, BarChart3, ChevronDown, Eye, Activity, Gauge, Target, Database, Brain } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { FolderOpen, RefreshCw } from 'lucide-react';
+import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
-import ShinyText from '@/components/ShinyText';
-import AnimatedAISvg from '@/components/AnimatedAISvg';
-import {
-  FloatingElement,
-  GlowingCard,
-  PulsingDot,
-  TypewriterText,
-  ParticleField,
-  MorphingShape
-} from '@/components/ReactBitsAnimations';
-import NavigationTabs from '@/components/NavigationTabs';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
 import { ReportCard } from './components/ReportCard';
 import { StatsOverview } from './components/StatsOverview';
@@ -36,6 +20,9 @@ interface Report {
   status: 'passed' | 'failed' | 'warning';
   tests: { total: number; passed: number; failed: number; skipped: number };
   duration: string;
+  category?: string;
+  projectName?: string;
+  relativePath?: string;
 }
 
 export const Dashboard: React.FC = () => {
@@ -51,7 +38,7 @@ export const Dashboard: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasInitialLoad, setHasInitialLoad] = useState(false);
   const [lastRefreshTime, setLastRefreshTime] = useState<Date | null>(null);
-  const [scanDirectory, setScanDirectory] = useState<string>('');
+  const [scanDirectory, setScanDirectory] = useState<string>('AutomationReports');
   const [isFlashing, setIsFlashing] = useState(false);
   // Popover state management
   const [singleDateOpen, setSingleDateOpen] = useState(false);
@@ -60,6 +47,7 @@ export const Dashboard: React.FC = () => {
   const { toast } = useToast();
 
   const [selectedReports, setSelectedReports] = useState<string[]>([]);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
 
   // Toggle report selection
   const toggleReportSelection = (reportName: string) => {
@@ -114,14 +102,18 @@ export const Dashboard: React.FC = () => {
         }
       }
 
-      const matchesProject = selectedProject === 'all' || report.project === selectedProject;
+      const matchesProject = selectedProject === 'all' || report.project === selectedProject || report.projectName === selectedProject;
+      let matchesCategory = true;
+      if (selectedProject !== 'all' && selectedCategories.length > 0) {
+        matchesCategory = !!report.category && selectedCategories.includes(report.category);
+      }
       const matchesSearch = !searchQuery ||
         report.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         report.project.toLowerCase().includes(searchQuery.toLowerCase());
 
-      return matchesDate && matchesProject && matchesSearch;
+      return matchesDate && matchesProject && matchesCategory && matchesSearch;
     });
-  }, [selectedDate, startDate, endDate, dateFilterMode, selectedProject, searchQuery, reports]);
+  }, [selectedDate, startDate, endDate, dateFilterMode, selectedProject, selectedCategories, searchQuery, reports]);
 
   // Calculate aggregated test statistics for filtered reports
   const testStatistics = useMemo(() => {
@@ -195,11 +187,11 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  const handleReportClick = (reportName: string) => {
+  const handleReportClick = (report: Report) => {
     // Open the HTML report from the scan directory with allure-report path
-    // The URL should be /{scanDirectory}/reportName/allure-report/
-    // In production, reports are served at /AutomationReports/* via express.static
-    const reportUrl = `/${scanDirectory}/${reportName}/allure-report/`;
+    // The URL should be /{scanDirectory}/relativePath/allure-report/
+    // relativePath already includes Project/Category/ReportName
+    const reportUrl = `/${scanDirectory}/${report.relativePath || report.name}/playwright-report/`;
     console.log('Opening report URL:', reportUrl);
     window.open(reportUrl, '_blank');
   };
@@ -208,66 +200,46 @@ export const Dashboard: React.FC = () => {
   const refreshReports = async () => {
     setIsRefreshing(true);
     try {
-      console.log('=== CALLING UNIFIED API TO SCAN DIRECTORY ===');
+      console.log('=== CALLING UNIFIED PW HISTORY SERVICE ===');
 
-      // Use relative URL in production, localhost:3000 for local testing
-      const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-      const apiUrl = `${API_BASE_URL}/api/scan-allure-reports`;
+      // Use the service instead of raw API call
+      const historyReports = await pwHistoryService.getReportsList();
+      console.log('Service Response:', historyReports);
 
-      console.log('Making API call to:', apiUrl);
+      // Helper to format duration strings
+      const formatDuration = (ms: number) => {
+        const hours = Math.floor(ms / 3600000);
+        const minutes = Math.floor((ms % 3600000) / 60000);
+        const seconds = Math.floor((ms % 60000) / 1000);
+        if (hours > 0) return `${hours}hr ${minutes}min`;
+        if (minutes > 0) return `${minutes}min ${seconds}s`;
+        return `${seconds}s`;
+      };
 
-      // Call the unified backend API
-      const response = await fetch(apiUrl);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-      console.log('API Response:', data);
-
-      // Use the scanned directory from API response
-      const scanDirParam = data.scannedDirectory ? data.scannedDirectory.split(/[\\/]/).pop() : 'AutomationReports';
-      setScanDirectory(scanDirParam);
-
-      const rawReports = data.reports || [];
-
-      // Map the new API response format to the Report interface
-      const discoveredReports: Report[] = rawReports.map((r: any) => {
-        // Calculate status
+      // Map service response to local Report interface
+      const discoveredReports: Report[] = historyReports.map(r => {
+        // Determine status
         let status: 'passed' | 'failed' | 'warning' = 'warning';
         const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);
-        if (failedCount > 0) {
-          status = 'failed';
-        } else if (r.summary.passed > 0) {
-          status = 'passed';
-        }
-
-        // Format duration
-        const durationMs = r.summary.duration || 0;
-        const hours = Math.floor(durationMs / 3600000);
-        const minutes = Math.floor((durationMs % 3600000) / 60000);
-        const seconds = Math.floor((durationMs % 60000) / 1000);
-        let durationStr = `${seconds}s`;
-        if (hours > 0) {
-          durationStr = `${hours}hr ${minutes}min`;
-        } else if (minutes > 0) {
-          durationStr = `${minutes}min ${seconds}s`;
-        }
+        if (failedCount > 0) status = 'failed';
+        else if (r.summary.passed > 0) status = 'passed';
 
         return {
-          project: r.projectName,
+          project: r.project || r.projectName || "Playwright Run",
+          projectName: r.projectName,
+          category: r.category,
           name: r.folderName,
+          relativePath: r.relativePath,
           date: r.date,
           runIndex: r.runIndex,
           status: status,
           tests: {
-            total: r.summary.total || 0,
-            passed: r.summary.passed || 0,
+            total: r.summary.total,
+            passed: r.summary.passed,
             failed: failedCount,
-            skipped: r.summary.skipped || 0
+            skipped: r.summary.skipped
           },
-          duration: durationStr
+          duration: formatDuration(r.summary.duration)
         };
       });
 
@@ -291,15 +263,9 @@ export const Dashboard: React.FC = () => {
 
     } catch (error) {
       console.error('Failed to scan directory:', error);
-      console.error('Error details:', error instanceof Error ? error.message : String(error));
-
-      const errorMessage = process.env.NODE_ENV === 'production'
-        ? "Failed to scan directory. Check server logs."
-        : "Make sure the backend server is running: npm run server";
-
       toast({
         title: "Scan Failed",
-        description: errorMessage,
+        description: "Failed to fetch reports from history service.",
         variant: "destructive",
         duration: 5000,
       });
@@ -355,6 +321,8 @@ export const Dashboard: React.FC = () => {
               setEndDate={setEndDate}
               selectedProject={selectedProject}
               setSelectedProject={setSelectedProject}
+              selectedCategories={selectedCategories}
+              setSelectedCategories={setSelectedCategories}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
               projects={projects}
@@ -406,17 +374,20 @@ export const Dashboard: React.FC = () => {
           </div>
 
           <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 ${isRefreshing ? 'opacity-50 pointer-events-none' : ''}`}>
-            {filteredReports.map((report, index) => (
-              <ReportCard
-                key={report.name}
-                report={report}
-                onClick={handleReportClick}
-                index={index}
-                isSelected={selectedReports.includes(report.name)}
-                isDisabled={selectedReports.length >= 2 && !selectedReports.includes(report.name)}
-                onToggleSelect={toggleReportSelection}
-              />
-            ))}
+            {filteredReports.map((report, index) => {
+              const relativePath = report.relativePath;
+              return (
+                <ReportCard
+                  key={report.name}
+                  report={report}
+                  onClick={() => handleReportClick(report)}
+                  index={index}
+                  isSelected={selectedReports.includes(relativePath || report.name)}
+                  isDisabled={selectedReports.length >= 2 && !selectedReports.includes(relativePath || report.name)}
+                  onToggleSelect={toggleReportSelection}
+                />
+              );
+            })}
           </div>
         </div>
 

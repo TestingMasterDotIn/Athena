@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import debounce from 'lodash.debounce';
 import { TestData, TestBehavior } from '@/types/behaviors';
 import { indexedDBService } from '@/services/storage/IndexedDBService';
-import { allureObserveService } from '@/services/allureObserveService';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 interface UseOptimizedDataOptions {
   enableCache?: boolean;
@@ -69,7 +69,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
     }
 
     abortControllerRef.current = new AbortController();
-    
+
     setState(prev => ({ ...prev, loading: true, error: null }));
 
     try {
@@ -88,8 +88,8 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
 
       // If no cached data or force refresh, fetch from server
       if (!data || forceRefresh) {
-        data = await allureObserveService.refreshAllureData();
-        
+        data = await pwHistoryService.refreshAllureData();
+
         // Save to IndexedDB
         if (enableCache && data) {
           await indexedDBService.saveTestData(cacheKey, data);
@@ -116,7 +116,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
       if (error.name === 'AbortError') {
         return;
       }
-      
+
       setState(prev => ({
         ...prev,
         loading: false,
@@ -156,7 +156,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
         filtered = filtered.filter(test => {
           if (!test.time) return false;
           const testDate = new Date(test.time.start);
-          
+
           if (filterState.dateRange.start && testDate < filterState.dateRange.start) {
             return false;
           }
@@ -194,7 +194,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
         const nextPage = currentPage + i;
         const start = (nextPage - 1) * pageSize;
         const end = start + pageSize;
-        
+
         if (start < filteredTests.length) {
           // Preload tests for next pages
           const nextTests = filteredTests.slice(start, end);
@@ -216,7 +216,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
     const failed = filteredTests.filter(t => t.status === 'failed').length;
     const broken = filteredTests.filter(t => t.status === 'broken').length;
     const skipped = filteredTests.filter(t => t.status === 'skipped').length;
-    
+
     const totalDuration = filteredTests.reduce((sum, test) => sum + (test.duration || 0), 0);
     const avgDuration = total > 0 ? totalDuration / total : 0;
 
@@ -264,7 +264,7 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
   const clearCache = useCallback(async () => {
     if (enableCache) {
       await indexedDBService.clearAll();
-      allureObserveService.clearCache();
+      // pwHistoryService.clearCache(); // Not implemented yet
       console.log('Cache cleared');
     }
   }, [enableCache]);
@@ -288,24 +288,24 @@ export function useOptimizedData(options: UseOptimizedDataOptions = {}) {
     loading: state.loading,
     error: state.error,
     isFromCache: state.isFromCache,
-    
+
     // Filtered and paginated data
     filteredTests,
     paginatedTests,
     totalPages: Math.ceil(filteredTests.length / pageSize),
     currentPage,
     setCurrentPage,
-    
+
     // Metrics
     metrics,
-    
+
     // Filters
     filters,
     updateSearch,
     updateStatus,
     updateProject,
     updateDateRange,
-    
+
     // Actions
     refresh,
     clearCache
@@ -331,11 +331,12 @@ export function useLazyReportDetails(reportId: string | null) {
       try {
         // Check IndexedDB first
         let report = await indexedDBService.getReport(reportId);
-        
+
         if (!report) {
           // Load from server
-          report = await allureObserveService.loadTestsForReport(reportId);
-          
+          // report = await pwHistoryService.loadTestsForReport(reportId);
+          report = null; // Temporary fix until implemented
+
           // Save to IndexedDB
           if (report) {
             await indexedDBService.saveReport(report);

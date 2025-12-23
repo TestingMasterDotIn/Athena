@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { useData } from '@/context/DataContext';
 import { isFileSystemAccessSupported } from '@/services/fileService';
 import { filterTestsByDateRange } from '@/utils/parseBehaviors';
-import { allureObserveService } from '@/services/allureObserveService';
+import { pwHistoryService } from '@/services/pwHistoryService';
 import { TestBehavior } from '@/types/behaviors';
 import TestStatusChart from '@/components/charts/TestStatusChart';
 import TestTimeSeriesChart from '@/components/charts/TestTimeSeriesChart';
+import ProjectCards from '@/components/widgets/ProjectCards';
 import TestTable from '@/components/widgets/TestTable';
 import AdvancedAnalytics from '@/components/widgets/AdvancedAnalytics';
 import ExportButtons from '@/components/widgets/ExportButtons';
@@ -30,6 +31,10 @@ import { StatsCardSkeleton, ChartSkeleton, TableSkeleton } from '@/components/Ob
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useFilterPersistence } from '@/hooks/useFilterPersistence';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { ObservabilityFilterBar } from './components/ObservabilityFilterBar';
+import { ProjectSelector } from '@/components/widgets/ProjectSelector';
+
+// ...
 
 const Home: React.FC = () => {
   const {
@@ -42,6 +47,8 @@ const Home: React.FC = () => {
     setDateRange,
     projectFilter,
     setProjectFilter,
+    selectedCategories,
+    setSelectedCategories,
     isLoading,
     setIsLoading,
   } = useData();
@@ -49,7 +56,7 @@ const Home: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [searchFilteredTests, setSearchFilteredTests] = useState<TestBehavior[]>([]);
 
-  // States for merged Test Results with filters
+  // ...
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'passed' | 'failed' | 'broken' | 'skipped'>('all');
   const [resultLimit, setResultLimit] = useState<5 | 10 | 'all'>(5);
@@ -69,7 +76,7 @@ const Home: React.FC = () => {
       // Create abort controller for cancelling request if needed
       abortController = new AbortController();
 
-      const data = await allureObserveService.refreshAllureData();
+      const data = await pwHistoryService.refreshAllureData();
       if (data) {
         setTestData(data);
         // Set date range to the data's date range
@@ -83,7 +90,7 @@ const Home: React.FC = () => {
     } catch (err: any) {
       // Don't set error if request was aborted
       if (err.name !== 'AbortError') {
-        console.error('Failed to load Allure data:', err);
+        console.error('Failed to load data:', err);
         setError('Failed to load test data. Please check the server connection.');
       }
     } finally {
@@ -171,13 +178,18 @@ const Home: React.FC = () => {
 
       // Apply project filter at the top level
       if (projectFilter !== 'all') {
-        filtered = filtered.filter(test => test.packageName === projectFilter);
+        filtered = filtered.filter(test => test.project === projectFilter || test.packageName === projectFilter);
+
+        // Apply category filter
+        if (selectedCategories.length > 0) {
+          filtered = filtered.filter(test => test.category && selectedCategories.includes(test.category));
+        }
       }
 
       // Filters applied successfully
       setFilteredTests(filtered);
     }
-  }, [testData, dateRange, projectFilter, setFilteredTests]);
+  }, [testData, dateRange, projectFilter, selectedCategories, setFilteredTests]);
 
   // Update search filtered tests when filtered tests or filters change
   useEffect(() => {
@@ -275,18 +287,34 @@ const Home: React.FC = () => {
     };
   }, [filteredTests]);
 
-  // Get unique projects from all test data (not filtered)
-  const projects = useMemo(() => {
+  // Get unique projects and total environments
+  const { projects, totalEnvs } = useMemo(() => {
     const projectSet = new Set<string>();
+    const envSet = new Set<string>();
+
     if (testData && testData.tests) {
       testData.tests.forEach(test => {
-        if (test.packageName) {
-          projectSet.add(test.packageName);
+        // Prioritize 'project' field, fallback to 'packageName'
+        const projectName = test.project || test.packageName;
+        if (projectName) {
+          projectSet.add(projectName);
+        }
+
+        // Extract envs
+        if (test.parameters) {
+          const envParam = test.parameters.find(p =>
+            p.name.toLowerCase() === 'environment' ||
+            p.name.toLowerCase() === 'env' ||
+            p.name.toLowerCase() === 'browser'
+          );
+          if (envParam) {
+            envSet.add(envParam.value);
+          }
         }
       });
     }
     const projectList = Array.from(projectSet).sort();
-    return projectList;
+    return { projects: projectList, totalEnvs: envSet.size };
   }, [testData]);
 
   // Calculate advanced analytics from filtered test data
@@ -499,91 +527,7 @@ const Home: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Project Filter */}
-            <Select value={projectFilter} onValueChange={(value) => setProjectFilter(value)}>
-              <SelectTrigger className="w-[220px] h-10 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <FolderOpen className="h-4 w-4 text-slate-500" />
-                  <span className="truncate">{projectFilter === 'all' ? 'All Projects' : projectFilter}</span>
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Projects</SelectItem>
-                {projects.map(project => (
-                  <SelectItem key={project} value={project}>{project}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Date Range */}
-            <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" className="h-10 px-4 rounded-none border-r border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800">
-                    <Calendar className="mr-2 h-4 w-4 text-slate-500" />
-                    {dateRange.start ? format(dateRange.start, "MMM dd") : "Start"}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <CalendarComponent
-                    mode="single"
-                    selected={dateRange.start || undefined}
-                    onSelect={(date) => setDateRange({ ...dateRange, start: date || null })}
-                    disabled={(date) => date > new Date()}
-                  />
-                </PopoverContent>
-              </Popover>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" className="h-10 px-4 rounded-none hover:bg-slate-50 dark:hover:bg-slate-800">
-                    {dateRange.end ? format(dateRange.end, "MMM dd") : "End"}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <CalendarComponent
-                    mode="single"
-                    selected={dateRange.end || undefined}
-                    onSelect={(date) => setDateRange({ ...dateRange, end: date || null })}
-                    disabled={(date) => date > new Date()}
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            {/* Clear Filters */}
-            {(projectFilter !== 'all' || dateRange.start || dateRange.end) && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setProjectFilter('all');
-                  setDateRange({ start: null, end: null });
-                }}
-                className="h-10 w-10 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            )}
-
-            <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 mx-1" />
-
-            {/* Refresh */}
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={handleRefreshData}
-                    disabled={isLoading}
-                    className="h-10 w-10 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm"
-                  >
-                    <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Refresh Data</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <ObservabilityFilterBar />
 
             {/* Export */}
             {testData && (
@@ -618,7 +562,26 @@ const Home: React.FC = () => {
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
 
             {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+              <Card className="border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow">
+                <CardContent className="p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Total Projects</p>
+                    <FolderOpen className="h-4 w-4 text-purple-500" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <h3 className="text-3xl font-bold text-slate-900 dark:text-white">
+                      {projects.length}
+                    </h3>
+                    <div className="flex flex-col">
+                      <span className="text-xs font-medium text-slate-500">projects</span>
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {totalEnvs} environments
+                      </span>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
               <Card className="border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow">
                 <CardContent className="p-6">
                   <div className="flex items-center justify-between mb-4">
@@ -715,6 +678,17 @@ const Home: React.FC = () => {
               </Card>
             </div>
 
+            {/* Project Analysis Cards */}
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Project Overview</h3>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">Execution status by project</p>
+                </div>
+              </div>
+              <ProjectCards tests={filteredTests} />
+            </div>
+
             {/* Timeline Gantt Chart */}
             {/* {filteredTests.length > 0 && (
               <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
@@ -765,7 +739,7 @@ const Home: React.FC = () => {
             </div>
 
             {/* Test Results Table */}
-            <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+            {/* <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
               <CardHeader>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
@@ -814,7 +788,7 @@ const Home: React.FC = () => {
               <CardContent>
                 <TestTable tests={searchFilteredTests} categories={testData?.categories} />
               </CardContent>
-            </Card>
+            </Card> */}
 
           </div>
         )}

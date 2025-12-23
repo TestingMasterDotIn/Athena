@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { GlowingCard, PulsingDot } from '@/components/ReactBitsAnimations';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 // Define types (reusing from Dashboard for consistency, ideally should be in a types file)
 interface Report {
@@ -60,16 +61,12 @@ export const ComparePage = () => {
 
                 // In a real app, we might fetch specific reports by ID. 
                 // Here we'll fetch all and filter, similar to Dashboard.
-                const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-                const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
-
-                if (!response.ok) throw new Error('Failed to fetch reports');
-
-                const data = await response.json();
-                const rawReports = data.reports || [];
+                // Use pwHistoryService to get reports
+                const reportsList = await pwHistoryService.getReportsList();
+                const rawReports = reportsList || [];
 
                 // Map the new API response format to the Report interface
-                const reports: Report[] = rawReports.map((r: any) => {
+                const reports: Report[] = rawReports.map((r) => {
                     // Calculate status
                     let status: 'passed' | 'failed' | 'warning' = 'warning';
                     const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);

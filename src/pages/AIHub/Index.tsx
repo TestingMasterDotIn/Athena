@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Brain, 
-  Settings, 
-  Send, 
-  Sparkles, 
+import {
+  User,
+  Settings,
+  Send,
+  Sparkles,
   TrendingDown,
   AlertTriangle,
   Clock,
@@ -12,15 +12,25 @@ import {
   Activity,
   Lightbulb,
   Bot,
-  ChevronDown
+  RefreshCw,
+  MoreHorizontal,
+  FileText,
+  AlertCircle,
+  Gauge,
+  Trash2,
+  Download
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from '@/lib/utils';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import AnimatedAISvg from '@/components/AnimatedAISvg';
-import { GlowingCard } from '@/components/ReactBitsAnimations';
 import { AIService } from '@/services/ai/aiService';
 import { AIMessage } from '@/services/ai/types';
 import { testDataService } from '@/services/ai/testDataService';
@@ -40,6 +50,7 @@ const AIHub = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [apiProvider, setApiProvider] = useState(localStorage.getItem('ai_provider') || 'openai');
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
+  const [hasRealAI, setHasRealAI] = useState(false); // Local state for immediate UI updates
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
@@ -52,6 +63,33 @@ const AIHub = () => {
       maxTokensPerDay: 500000
     }
   }));
+
+  // Check API key status - Memoized for use in effects
+  const checkApiKey = useCallback(() => {
+    const provider = localStorage.getItem('ai_provider') || 'openai';
+    setApiProvider(provider);
+    const configuredProviders = aiServiceRef.current.getConfiguredProviders();
+    const isConfigured = configuredProviders.includes(provider);
+    setHasRealAI(isConfigured);
+    return isConfigured;
+  }, []);
+
+  // Initial check and focus listener
+  useEffect(() => {
+    checkApiKey();
+
+    // Re-check when window gains focus (e.g. coming back from Settings tab)
+    const handleFocus = () => checkApiKey();
+    window.addEventListener('focus', handleFocus);
+
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [checkApiKey]);
+
+  // Also re-check when navigating back to this page
+  useEffect(() => {
+    checkApiKey();
+  }, [navigate, checkApiKey]);
+
 
   const scrollToBottom = useCallback((force = false) => {
     if (!isUserScrolledUp || force) {
@@ -107,24 +145,51 @@ const AIHub = () => {
     }
   ];
 
+  // Quick Starter Cards for Empty State
+  const quickStarters = [
+    {
+      title: "Analyze Last Run",
+      description: "Get a breakdown of the most recent test execution",
+      icon: <BarChart3 className="h-5 w-5 text-violet-500" />,
+      query: "Analyze the results of the last test run and summarize key issues."
+    },
+    {
+      title: "Debug Failures",
+      description: "Investigate why tests are failing",
+      icon: <AlertCircle className="h-5 w-5 text-red-500" />,
+      query: "Why are the top failing tests failing? Show me the error logs."
+    },
+    {
+      title: "Performance",
+      description: "Find slow tests and bottlenecks",
+      icon: <Gauge className="h-5 w-5 text-amber-500" />,
+      query: "Identify the slowest tests and suggest improvements."
+    },
+    {
+      title: "Summary Report",
+      description: "Generate a high-level status report",
+      icon: <FileText className="h-5 w-5 text-emerald-500" />,
+      query: "Generate a summary report of testing health for the past week."
+    }
+  ];
+
   const handleSendMessage = async (content: string = inputValue) => {
     if (!content.trim()) return;
 
-    // Check if we have API key configured for real AI integration
-    const configuredProviders = aiServiceRef.current.getConfiguredProviders();
-    const useRealAI = configuredProviders.includes(apiProvider);
-    
-    if (!useRealAI) {
+    // Re-verify API key status just in case
+    const isConfigured = checkApiKey();
+
+    if (!isConfigured) {
       const errorMessage = `Please configure ${apiProvider} API key in settings`;
       console.error('No API key configured for provider:', apiProvider);
-      
+
       const errorResponse: Message = {
         id: Date.now().toString() + '-error',
-        type: 'assistant',
+        type: 'ai',
         content: `❌ ${errorMessage}\n\nPlease go to Settings and add your ${apiProvider} API key to use AI features.`,
         timestamp: new Date()
       };
-      
+
       setMessages(prev => [...prev, errorResponse]);
       setIsLoading(false);
       return;
@@ -140,26 +205,26 @@ const AIHub = () => {
     setMessages(prev => [...prev, userMessage]);
     setInputValue('');
     setIsLoading(true);
-    
+
     // Reset scroll state and scroll to bottom when sending a new message
     setIsUserScrolledUp(false);
 
     try {
       let responseContent: string;
-      
-      if (useRealAI) {
+
+      if (isConfigured) {
         // Use context enrichment service for intelligent data fetching
         let testDataContext = '';
-        
+
         try {
           // Analyze query intent
           const queryIntent = contextEnrichmentService.analyzeQueryIntent(content);
           console.log('Query intent analyzed:', queryIntent);
-          
+
           // Fetch relevant context based on intent
           const context = await contextEnrichmentService.fetchRelevantContext(queryIntent);
           console.log('Context fetched:', context);
-          
+
           // Format context for AI consumption
           testDataContext = contextEnrichmentService.formatContextForAI(context);
           console.log('Formatted context for AI:', testDataContext);
@@ -176,7 +241,7 @@ const AIHub = () => {
             testDataContext = '\n\n(Note: Could not fetch real-time test data)';
           }
         }
-        
+
         // Use real AI integration with test data context
         // Don't include the current message in the history since we'll add it with context
         const previousMessages = messages.filter(msg => msg !== userMessage);
@@ -212,7 +277,7 @@ const AIHub = () => {
             console.error('Error parsing model preferences:', e);
           }
         }
-        
+
         const response = await aiServiceRef.current.complete(
           aiMessages,
           apiProvider,
@@ -222,14 +287,14 @@ const AIHub = () => {
             maxTokens: 2000
           }
         );
-        
+
         responseContent = response.content;
       } else {
         // Use response with real data if no API key configured
         await new Promise(resolve => setTimeout(resolve, 1500));
         responseContent = await generateResponseWithRealData(content);
       }
-      
+
       const aiResponse: Message = {
         id: (Date.now() + 1).toString(),
         type: 'ai',
@@ -240,10 +305,10 @@ const AIHub = () => {
       setMessages(prev => [...prev, aiResponse]);
     } catch (error) {
       console.error('Error sending message:', error);
-      
+
       let errorMessage = 'Sorry, I encountered an error. ';
       const errorMsg = error instanceof Error ? error.message : String(error);
-      
+
       if (errorMsg.includes('Rate limit')) {
         errorMessage += errorMsg;
       } else if (errorMsg.includes('API key')) {
@@ -251,7 +316,7 @@ const AIHub = () => {
       } else {
         errorMessage += 'Please try again or check your settings.';
       }
-      
+
       const errorResponse: Message = {
         id: (Date.now() + 1).toString(),
         type: 'ai',
@@ -267,7 +332,7 @@ const AIHub = () => {
   const generateResponseWithRealData = async (question: string): Promise<string> => {
     // Fetch real test data and format a response
     const lowerQuestion = question.toLowerCase();
-    
+
     try {
       if (lowerQuestion.includes('top 5 failed') || lowerQuestion.includes('failed tests')) {
         const topFailed = await testDataService.getTopFailedTests(5, 24);
@@ -282,7 +347,7 @@ const AIHub = () => {
               response += `   Suite: ${test.suite}\n`;
             }
           });
-          
+
           const patterns = await testDataService.getFailurePatterns();
           if (patterns.length > 0) {
             response += `\n**Root Cause Analysis:**\n`;
@@ -290,16 +355,16 @@ const AIHub = () => {
               response += `- ${pattern.pattern}: ${pattern.percentage.toFixed(1)}%\n`;
             });
           }
-          
+
           response += `\n**Recommendations:**\n`;
           response += `- Focus on fixing the most frequent failures first\n`;
           response += `- Review error patterns to identify systemic issues\n`;
           response += `- Consider adding retry mechanisms for transient failures`;
-          
+
           return response;
         }
       }
-      
+
       if (lowerQuestion.includes('common failure patterns') || lowerQuestion.includes('failure patterns')) {
         const patterns = await testDataService.getFailurePatterns();
         if (patterns.length > 0) {
@@ -310,7 +375,7 @@ const AIHub = () => {
               response += `   Examples: ${pattern.tests.slice(0, 2).join(', ')}\n`;
             }
           });
-          
+
           const trends = await testDataService.getTestTrends(7);
           if (trends.length > 0) {
             const recent = trends[trends.length - 1];
@@ -321,16 +386,16 @@ const AIHub = () => {
               response += `- Failure rate trend: ${failureTrend > 0 ? '📈' : '📉'} ${Math.abs(failureTrend).toFixed(1)}%\n`;
             }
           }
-          
+
           response += `\n**Recommended Actions:**\n`;
           response += `- Address ${patterns[0]?.pattern || 'primary failure type'} as top priority\n`;
           response += `- Implement targeted fixes for pattern-specific issues\n`;
           response += `- Set up monitoring for emerging patterns`;
-          
+
           return response;
         }
       }
-      
+
       if (lowerQuestion.includes('longest execution') || lowerQuestion.includes('execution time') || lowerQuestion.includes('slowest')) {
         const slowestTests = await testDataService.getSlowestTests(5);
         if (slowestTests.length > 0) {
@@ -341,21 +406,21 @@ const AIHub = () => {
             response += `   - Maximum: ${(test.maxDuration / 1000).toFixed(2)}s\n`;
             response += `   - Executions: ${test.executions}\n`;
           });
-          
+
           const avgDuration = slowestTests.reduce((sum, t) => sum + t.avgDuration, 0) / slowestTests.length;
           response += `\n**Performance Insights:**\n`;
           response += `- Average duration of slow tests: ${(avgDuration / 1000).toFixed(2)}s\n`;
           response += `- Tests exceeding 30s: ${slowestTests.filter(t => t.avgDuration > 30000).length}\n`;
-          
+
           response += `\n**Optimization Opportunities:**\n`;
           response += `- Consider parallelizing test execution\n`;
           response += `- Review data setup and teardown procedures\n`;
           response += `- Investigate potential for test splitting`;
-          
+
           return response;
         }
       }
-      
+
       if (lowerQuestion.includes('flaky') || lowerQuestion.includes('inconsistent')) {
         const flakyTests = await testDataService.getFlakyTests(0.2);
         if (flakyTests.length > 0) {
@@ -366,25 +431,25 @@ const AIHub = () => {
             response += `   - Reliability: ${test.reliability}%\n`;
             response += `   - Results: ${test.passCount} passed, ${test.failCount} failed (${test.totalRuns} total)\n`;
           });
-          
+
           response += `\n**Flakiness Statistics:**\n`;
           response += `- Total flaky tests identified: ${flakyTests.length}\n`;
           response += `- Average flakiness rate: ${(flakyTests.reduce((sum, t) => sum + t.flakiness, 0) / flakyTests.length).toFixed(1)}%\n`;
-          
+
           response += `\n**Stability Recommendations:**\n`;
           response += `- Add retry logic for the most flaky tests\n`;
           response += `- Investigate timing-related issues\n`;
           response += `- Review test isolation and dependencies`;
-          
+
           return response;
         }
       }
-      
+
       // For general questions, provide a summary
       const summary = await testDataService.getTestSummary();
       if (summary && summary.overview) {
         let response = `Test Suite Overview (based on actual data):\n\n`;
-        
+
         if (summary.metrics) {
           response += `**Key Metrics (Last 24 Hours):**\n`;
           response += `- Total Failures: ${summary.metrics.totalFailures24h}\n`;
@@ -392,34 +457,34 @@ const AIHub = () => {
           response += `- Average Test Duration: ${(summary.metrics.avgTestDuration / 1000).toFixed(2)}s\n`;
           response += `- Flaky Test Count: ${summary.metrics.flakyTestCount}\n\n`;
         }
-        
+
         if (summary.overview.topFailedTests?.length > 0) {
           response += `**Top Issues:**\n`;
           summary.overview.topFailedTests.slice(0, 3).forEach((test: any) => {
             response += `- ${test.name}: ${test.count} failures\n`;
           });
         }
-        
+
         response += `\n**Available Analyses:**\n`;
         response += `- Failed test analysis\n`;
         response += `- Performance bottlenecks\n`;
         response += `- Flaky test detection\n`;
         response += `- Failure pattern recognition\n\n`;
         response += `Ask me for specific insights about any of these areas!`;
-        
+
         return response;
       }
     } catch (error) {
       console.error('Error fetching real test data:', error);
     }
-    
+
     // Fallback to generic response if data fetch fails
     return generateMockResponse(question);
   };
 
   const generateMockResponse = (question: string): string => {
     const lowerQuestion = question.toLowerCase();
-    
+
     if (lowerQuestion.includes('top 5 failed') || lowerQuestion.includes('failed tests')) {
       return `Based on the latest test execution data, here are the top 5 failed tests:
 
@@ -439,7 +504,7 @@ const AIHub = () => {
 - Add explicit waits for dynamic elements
 - Review test data setup for assertion failures`;
     }
-    
+
     if (lowerQuestion.includes('common failure patterns') || lowerQuestion.includes('failure patterns')) {
       return `Analysis of failure patterns from the past 30 days:
 
@@ -459,7 +524,7 @@ const AIHub = () => {
 - Update selectors to use more stable attributes
 - Add retry mechanisms for network calls`;
     }
-    
+
     if (lowerQuestion.includes('longest execution') || lowerQuestion.includes('execution time')) {
       return `Tests with longest execution times (last 7 days):
 
@@ -533,259 +598,316 @@ Please try one of the suggested questions or ask about a specific aspect of your
   };
 
 
-  // Check for real AI availability
-  const configuredProviders = aiServiceRef.current.getConfiguredProviders();
-  const hasRealAI = configuredProviders.includes(apiProvider);
-  const hasApiKey = hasRealAI; // For backward compatibility with UI checks
-
   return (
     <>
       <style>{`
         .custom-scrollbar {
           scrollbar-width: thin;
-          scrollbar-color: rgba(156, 163, 175, 0.6) transparent;
+          scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
         }
         .custom-scrollbar::-webkit-scrollbar {
-          width: 12px;
+          width: 8px; /* Slightly wider for better visibility */
         }
         .custom-scrollbar::-webkit-scrollbar-track {
-          background: rgba(0, 0, 0, 0.05);
-          border-radius: 6px;
+          background: transparent;
         }
         .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(156, 163, 175, 0.6);
-          border-radius: 6px;
+          background-color: rgba(156, 163, 175, 0.5); /* Visible visible thumb */
+          border-radius: 4px;
           border: 2px solid transparent;
           background-clip: content-box;
         }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: rgba(156, 163, 175, 0.8);
-          background-clip: content-box;
+          background-color: rgba(156, 163, 175, 0.8);
         }
         .dark .custom-scrollbar {
-          scrollbar-color: rgba(75, 85, 99, 0.7) transparent;
-        }
-        .dark .custom-scrollbar::-webkit-scrollbar-track {
-          background: rgba(255, 255, 255, 0.05);
+          scrollbar-color: rgba(113, 113, 122, 0.5) transparent;
         }
         .dark .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(75, 85, 99, 0.7);
-          background-clip: content-box;
+          background-color: rgba(113, 113, 122, 0.5);
         }
         .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: rgba(75, 85, 99, 0.9);
-          background-clip: content-box;
+          background-color: rgba(113, 113, 122, 0.8);
         }
       `}</style>
-      {/* AI Hub Banner */}
-      <div className="container mx-auto px-6 py-4 relative z-10 max-w-7xl">
-        <div className="flex items-center justify-between bg-white/70 dark:bg-slate-900/70 border border-gray-200/50 dark:border-gray-700/30 rounded-2xl backdrop-blur-md px-8 py-4 mb-8">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-emerald-500/10 rounded-2xl">
-                <Brain className="h-8 w-8 text-emerald-500" />
+
+      {/* Spacer for fixed nav */}
+      <div className="h-4" />
+
+      <div className="grid lg:grid-cols-12 gap-6 h-[calc(100vh-140px)]">
+        {/* Sidebar / Suggestions - Bento Style */}
+        <div className="lg:col-span-3 h-full flex flex-col gap-4 min-h-0">
+          {/* Simple Header Card */}
+          <div className="flex-shrink-0 p-6 rounded-[1.5rem] bg-white/50 dark:bg-zinc-900/50 backdrop-blur-md border border-white/20 dark:border-white/5 shadow-sm">
+            <div className="flex items-center justify-between mb-2">
+              <div className="p-2 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
+                <Bot className="h-5 w-5 text-zinc-900 dark:text-zinc-100" />
               </div>
-              <div>
-                <h1 className="text-2xl font-light text-gray-900 dark:text-white">
-                  AI Hub
-                </h1>
-                <p className="text-gray-600 dark:text-gray-400">
-                  Intelligent Test Analysis Assistant
-                </p>
+              <Button variant="ghost" size="icon" onClick={() => navigate('/AI/settings')} className="hover:bg-black/5 dark:hover:bg-white/10 rounded-full h-8 w-8">
+                <Settings className="h-4 w-4 text-zinc-500" />
+              </Button>
+            </div>
+            <h1 className="text-xl font-semibold text-zinc-900 dark:text-white tracking-tight">AI Assistant</h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 font-medium">Ready to analyze your tests.</p>
+          </div>
+
+          {/* Suggestions List */}
+          <div className="flex-1 min-h-0 rounded-[1.5rem] bg-white/30 dark:bg-zinc-900/30 backdrop-blur-md border border-white/20 dark:border-white/5 flex flex-col overflow-hidden">
+            <div className="flex-shrink-0 p-4 border-b border-white/10 dark:border-white/5 bg-white/10 dark:bg-white/5 backdrop-blur-sm">
+              <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider flex items-center gap-2">
+                <Sparkles className="h-3 w-3" /> Suggested
+              </h3>
+            </div>
+
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
+              {suggestedQuestions.map((question, index) => (
+                <motion.button
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: index * 0.05 }}
+                  key={index}
+                  onClick={() => hasRealAI && handleSendMessage(question.text)}
+                  disabled={!hasRealAI}
+                  className={cn(
+                    "w-full text-left group relative p-3 rounded-xl border transition-all duration-200",
+                    "hover:bg-white/60 dark:hover:bg-zinc-800/60",
+                    hasRealAI
+                      ? "bg-white/20 dark:bg-zinc-900/40 border-white/30 dark:border-white/5 hover:border-violet-500/30 dark:hover:border-violet-500/30 hover:shadow-md"
+                      : "opacity-50 cursor-not-allowed bg-transparent border-transparent"
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 text-zinc-400 dark:text-zinc-500 group-hover:text-violet-500 transition-colors">
+                      {question.icon}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-0.5">
+                        {question.category}
+                      </span>
+                      <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-snug line-clamp-2 font-medium">
+                        {question.text}
+                      </p>
+                    </div>
+                  </div>
+                </motion.button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Chat Interface - Spatial Style */}
+        <div className="lg:col-span-9 h-full min-h-0">
+          <div className="h-full flex flex-col rounded-[1.5rem] bg-white/40 dark:bg-black/40 backdrop-blur-2xl border border-white/20 dark:border-white/5 shadow-2xl relative overflow-hidden group">
+
+            {/* Minimal Header */}
+            <div className="absolute top-0 left-0 right-0 z-20 px-6 py-4 flex items-center justify-between bg-gradient-to-b from-white/80 to-transparent dark:from-black/80 dark:to-transparent pointer-events-none">
+              <div className="flex items-center gap-3 pointer-events-auto">
+                <div className={cn(
+                  "h-2 w-2 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)] transition-colors duration-500",
+                  hasRealAI ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                )} />
+                <span className="text-sm font-medium text-zinc-600 dark:text-zinc-300 tracking-tight">
+                  {!hasRealAI ? "Setup Required" :
+                    apiProvider === 'openai' ? 'OpenAI GPT-4' :
+                      apiProvider === 'anthropic' ? 'Claude 3 Opus' :
+                        apiProvider === 'gemini' ? 'Gemini Pro' : 'AI Assistant'}
+                </span>
+              </div>
+              <div className="pointer-events-auto">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">
+                      <MoreHorizontal className="h-5 w-5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56 rounded-xl border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-black/80 backdrop-blur-xl">
+                    <DropdownMenuLabel>Chat Options</DropdownMenuLabel>
+                    <DropdownMenuSeparator className="bg-zinc-200 dark:bg-zinc-800" />
+                    <DropdownMenuItem
+                      onClick={() => setMessages([])}
+                      className="text-red-600 dark:text-red-400 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-900/10 cursor-pointer"
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      <span>Clear History</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        const blob = new Blob([JSON.stringify(messages, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `chat-export-${new Date().toISOString()}.json`;
+                        a.click();
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      <span>Export Chat</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate('/AI/settings')} className="cursor-pointer">
+                      <Settings className="mr-2 h-4 w-4" />
+                      <span>Settings</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
-            
-            <Button
-              variant="ghost"
-              onClick={() => navigate('/AI/settings')}
-              className="p-3 hover:bg-white/20 dark:hover:bg-slate-800/60 rounded-2xl backdrop-blur-sm"
-              title="AI Settings"
-            >
-              <Settings className="h-5 w-5" />
-            </Button>
-          </div>
 
-        <div className="grid lg:grid-cols-4 gap-8 h-[calc(100vh-200px)]">
-          {/* Suggested Questions Sidebar */}
-          <div className="lg:col-span-1">
-            <GlowingCard className="h-full" glowColor="purple">
-                <CardHeader className="pb-4">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Sparkles className="h-5 w-5 text-purple-500" />
-                    Suggested Questions
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-0 px-6 pb-6">
-                  <div className="h-[calc(100vh-350px)] overflow-y-auto pr-2 custom-scrollbar">
-                    <div className="space-y-3">
-                      {suggestedQuestions.map((question, index) => (
-                        <div
-                          key={index}
-                          onClick={() => hasRealAI && handleSendMessage(question.text)}
-                          className={`p-4 rounded-2xl border cursor-pointer transition-all duration-300 hover:scale-105 ${
-                            hasRealAI
-                              ? 'bg-white/60 dark:bg-gray-800/60 hover:bg-white/80 dark:hover:bg-gray-800/80 border-gray-200/50 dark:border-gray-700/50' 
-                              : 'bg-gray-100/50 dark:bg-gray-900/50 border-gray-300/30 dark:border-gray-800/30 cursor-not-allowed opacity-60'
-                          } backdrop-blur-sm group`}
-                        >
-                          <div className="flex items-start gap-3">
-                            <div className="p-2 bg-purple-500/10 rounded-xl group-hover:bg-purple-500/20 transition-colors">
-                              {question.icon}
-                            </div>
-                            <div className="flex-1">
-                              <Badge 
-                                variant="secondary" 
-                                className="mb-2 text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300"
-                              >
-                                {question.category}
-                              </Badge>
-                              <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
-                                {question.text}
-                              </p>
-                            </div>
-                          </div>
+            {/* Messages Area - Spacious */}
+            <div className="flex-1 flex flex-col p-0 relative z-0 min-h-0">
+              <div
+                className="flex-1 overflow-y-auto custom-scrollbar px-6 pt-20 pb-40"
+                onScroll={handleScroll}
+                ref={scrollAreaRef}
+              >
+                <div className="space-y-8 max-w-3xl mx-auto min-h-full">
+                  {/* Empty State / Welcome State - REPLACED WITH QUICK STARTERS */}
+                  {messages.length === 0 && (
+                    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-in fade-in slide-in-from-bottom-4 duration-700">
+                      <div className="text-center mb-10">
+                        <div className="inline-flex items-center justify-center p-3 mb-6 rounded-2xl bg-gradient-to-br from-violet-500/10 to-fuchsia-500/10 border border-violet-500/20 shadow-lg shadow-violet-500/5 backdrop-blur-xl">
+                          <Bot className="h-8 w-8 text-violet-500 dark:text-violet-400" />
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                </CardContent>
-              </GlowingCard>
-          </div>
-
-          {/* Chat Interface */}
-          <div className="lg:col-span-3">
-            <GlowingCard className="h-full flex flex-col" glowColor="emerald">
-                <CardHeader className="flex-shrink-0 pb-4">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2 text-xl">
-                      <Bot className="h-6 w-6 text-emerald-500" />
-                      AI Assistant
-                      <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                        {apiProvider === 'openai' ? 'OpenAI' : apiProvider === 'anthropic' ? 'Anthropic' : apiProvider === 'gemini' ? 'Gemini' : 'AI'}
-                      </Badge>
-                    </CardTitle>
-                    
-                    {hasRealAI && (
-                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                        Connected
+                        <h2 className="text-3xl font-light text-zinc-900 dark:text-white tracking-tight mb-3">
+                          How can I help you today?
+                        </h2>
+                        <p className="text-zinc-500 dark:text-zinc-400 text-lg max-w-md mx-auto">
+                          I can analyze test failures, summarize results, or help you debug complex issues.
+                        </p>
                       </div>
-                    )}
-                  </div>
-                </CardHeader>
 
-                {/* Messages Area */}
-                <CardContent className="flex-1 flex flex-col p-0 px-6 relative">
-                  <div 
-                    className="flex-1 mb-4 overflow-y-auto pr-2 custom-scrollbar"
-                    onScroll={handleScroll}
-                    ref={scrollAreaRef}
-                    style={{
-                      maxHeight: 'calc(100vh - 400px)',
-                      minHeight: '400px',
-                      scrollbarWidth: 'thin',
-                      scrollbarColor: 'rgba(156, 163, 175, 0.6) transparent'
-                    }}
-                  >
-                    <div className="space-y-4 pb-4">
-                      {messages.length === 0 && hasRealAI && (
-                        <div className="text-center py-12">
-                          <AnimatedAISvg size={80} className="mx-auto mb-4 opacity-60" />
-                          <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
-                            Welcome to AI Hub
-                          </h3>
-                          <p className="text-gray-600 dark:text-gray-400 max-w-md mx-auto">
-                            Ask me anything about your test observability, failure analysis, or performance insights.
-                            Try one of the suggested questions to get started!
-                          </p>
-                        </div>
-                      )}
-
-                      {/* API Key Warning in chat area */}
-                      {messages.length === 0 && !hasRealAI && (
-                        <div className="text-center py-12">
-                            <div className="mx-auto mb-6 w-16 h-16">
-                              <div className="flex items-center justify-center p-4 bg-orange-500/10 rounded-full">
-                                <AlertTriangle className="h-8 w-8 text-orange-500" />
-                              </div>
-                            </div>
-                            <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
-                              API Key Required
-                            </h3>
-                            <p className="text-gray-600 dark:text-gray-400 max-w-md mx-auto mb-6">
-                              Please configure your OpenAI, Anthropic, or Gemini API key in settings to start using the AI assistant.
-                            </p>
-                            <Button 
-                              onClick={() => navigate('/AI/settings')}
-                              className="bg-orange-500 hover:bg-orange-600 text-white px-6"
-                            >
-                              Configure Now
-                            </Button>
-                          </div>
-                      )}
-
-                      {messages.map((message) => (
-                        <div
-                          key={message.id}
-                          className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}
-                        >
-                          <div
-                            className={`max-w-[80%] p-4 rounded-2xl backdrop-blur-sm ${
-                              message.type === 'user'
-                                ? 'bg-emerald-500 text-white'
-                                : 'bg-white/60 dark:bg-gray-800/60 text-gray-900 dark:text-white border border-gray-200/50 dark:border-gray-700/50'
-                            }`}
+                      {/* Quick Starter Grid */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-2xl px-4">
+                        {quickStarters.map((starter, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => hasRealAI ? handleSendMessage(starter.query) : navigate('/AI/settings')}
+                            className="flex items-start gap-4 p-4 text-left rounded-xl bg-white/40 dark:bg-zinc-900/40 hover:bg-white/60 dark:hover:bg-zinc-800/60 border border-white/20 dark:border-white/5 hover:border-violet-500/30 transition-all duration-200 group"
                           >
-                            <div className="whitespace-pre-wrap">{message.content}</div>
-                            <div className={`text-xs mt-2 ${
-                              message.type === 'user' ? 'text-emerald-100' : 'text-gray-500 dark:text-gray-400'
-                            }`}>
-                              {message.timestamp.toLocaleTimeString()}
+                            <div className="mt-1 p-2 rounded-lg bg-zinc-50 dark:bg-zinc-800 group-hover:scale-110 transition-transform duration-200">
+                              {starter.icon}
                             </div>
-                          </div>
-                        </div>
-                      ))}
+                            <div>
+                              <h3 className="font-medium text-zinc-900 dark:text-zinc-100 mb-1">{starter.title}</h3>
+                              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-snug">{starter.description}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                      {isLoading && (
-                        <div className="flex justify-start">
-                          <div className="bg-white/60 dark:bg-gray-800/60 p-4 rounded-2xl backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50">
-                            <div className="flex items-center gap-2">
-                              <div className="flex space-x-1">
-                                <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
-                                <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
-                                <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
-                              </div>
-                              <span className="text-sm text-gray-600 dark:text-gray-400">AI is thinking...</span>
-                            </div>
-                          </div>
+                  {messages.map((message, idx) => (
+                    <motion.div
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.4, ease: "easeOut" }}
+                      key={message.id}
+                      className={cn(
+                        "flex gap-4",
+                        message.type === 'user' ? "justify-end" : "justify-start"
+                      )}
+                    >
+                      {message.type === 'ai' && (
+                        <div className="flex-shrink-0 w-8 h-8 rounded-full bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 mt-1">
+                          <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                         </div>
                       )}
-                      
-                      <div ref={messagesEndRef} />
-                    </div>
-                  </div>
 
-                  {/* Input Area */}
-                  <div className="pb-6">
-                    <div className="flex gap-3">
-                      <Input
-                        value={inputValue}
-                        onChange={(e) => setInputValue(e.target.value)}
-                        onKeyPress={handleKeyPress}
-                        placeholder={hasRealAI ? "Ask about test failures, performance, or optimization..." : "Configure API key to start chatting..."}
-                        disabled={isLoading || (!hasRealAI)}
-                        className="flex-1 px-5 py-6 rounded-2xl bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm border-gray-200/50 dark:border-gray-700/50 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                      />
-                      <Button
-                        onClick={() => handleSendMessage()}
-                        disabled={isLoading || !inputValue.trim() || (!hasRealAI)}
-                        className="px-6 py-6 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                      <div
+                        className={cn(
+                          "max-w-[85%] sm:max-w-[75%] p-4 sm:p-6 shadow-sm",
+                          message.type === 'user'
+                            ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 rounded-[1.5rem] rounded-tr-md"
+                            : "bg-transparent text-zinc-800 dark:text-zinc-200 pl-0 pt-0" // Minimal AI message
+                        )}
                       >
-                        <Send className="h-5 w-5" />
-                      </Button>
+                        {message.type === 'user' ? (
+                          <div className="whitespace-pre-wrap leading-relaxed text-[15px] font-medium">{message.content}</div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed text-[15px]">
+                              {/* Using a simple div content for now, ideally markdown rendered */}
+                              <div className="whitespace-pre-wrap">{message.content}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className={cn(
+                          "text-[10px] mt-2 font-medium opacity-40 uppercase tracking-wider flex items-center gap-1",
+                          message.type === 'user' ? "justify-end text-zinc-500" : "text-zinc-400"
+                        )}>
+                          {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </div>
+
+                      {message.type === 'user' && (
+                        <div className="flex-shrink-0 w-8 h-8 rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center mt-1">
+                          <User className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                        </div>
+                      )}
+                    </motion.div>
+                  ))}
+
+                  {isLoading && (
+                    <div className="flex gap-4">
+                      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 mt-1">
+                        <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      </div>
+                      <div className="relative p-4">
+                        <div className="flex space-x-1.5 items-center h-full">
+                          <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity, duration: 1.5 }} className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
+                          <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.2 }} className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
+                          <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity, duration: 1.5, delay: 0.4 }} className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
+                        </div>
+                      </div>
                     </div>
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Levitating Input Bar */}
+              <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 w-full max-w-3xl px-6 z-30">
+                <div className="relative group">
+                  <div className="absolute -inset-0.5 bg-gradient-to-r from-violet-500 to-fuchsia-500 rounded-[2rem] opacity-20 group-hover:opacity-40 blur transition duration-500" />
+                  <div className="relative flex items-end gap-2 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl rounded-[2rem] border border-white/40 dark:border-white/10 shadow-lg p-2 transition-all duration-300 ring-1 ring-black/5 dark:ring-white/5">
+                    <textarea
+                      value={inputValue}
+                      onChange={(e) => setInputValue(e.target.value)}
+                      onKeyPress={handleKeyPress}
+                      placeholder={hasRealAI ? "Ask a question..." : "Configure API key to chat..."}
+                      disabled={isLoading || (!hasRealAI)}
+                      className="flex-1 max-h-32 min-h-[48px] py-3 px-5 bg-transparent border-0 focus:ring-0 resize-none text-zinc-900 dark:text-white placeholder-zinc-500 dark:placeholder-zinc-500 text-[15px] font-medium leading-relaxed custom-scrollbar"
+                      rows={1}
+                    />
+
+                    <Button
+                      onClick={() => handleSendMessage()}
+                      disabled={isLoading || !inputValue.trim() || (!hasRealAI)}
+                      size="icon"
+                      className="h-10 w-10 rounded-full mb-1 bg-zinc-900 dark:bg-white hover:bg-zinc-700 dark:hover:bg-zinc-200 text-white dark:text-zinc-900 transition-transform duration-200 hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
+                    >
+                      {isLoading ? (
+                        <RefreshCw className="h-5 w-5 animate-spin" />
+                      ) : (
+                        <Send className="h-4 w-4 ml-0.5" />
+                      )}
+                    </Button>
                   </div>
-                </CardContent>
-              </GlowingCard>
+                </div>
+                {!hasRealAI && (
+                  <div className="text-center mt-2">
+                    <span className="text-xs text-amber-500 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
+                      API Key Required. <span className="underline cursor-pointer hover:text-amber-600" onClick={() => navigate('/AI/settings')}>Go to Settings</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Background Texture/Effect inside chat */}
+              <div className="absolute inset-0 pointer-events-none opacity-[0.03] dark:opacity-[0.05] bg-[radial-gradient(#a1a1aa_1px,transparent_1px)] [background-size:24px_24px]" />
+            </div>
           </div>
         </div>
       </div>

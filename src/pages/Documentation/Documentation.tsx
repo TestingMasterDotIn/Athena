@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Book,
@@ -18,11 +18,13 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 // Content Components
-import ExecutiveSummary from './components/ExecutiveSummary';
-import ReportHubAnalysis from './components/ReportHubAnalysis';
-import AllureHubAnalysis from './components/AllureHubAnalysis';
-import AIHubAnalysis from './components/AIHubAnalysis';
-import CICDHubAnalysis from './components/CICDHubAnalysis';
+import ExecutiveSummary from './ExecutiveSummary';
+import ReportHubInfo from './ReportHubInfo';
+import ObservabilityHubInfo from './ObservabilityHubInfo';
+import ApiReferenceContent from './ApiReferenceContent';
+import AIHubInfo from './AIHubInfo';
+import CICDHubInfo from './CICDHubInfo';
+import DesignSystemInfo from './DesignSystemInfo';
 
 // Navigation Structure
 const navigation = [
@@ -36,7 +38,7 @@ const navigation = [
         title: 'Hub Analysis',
         items: [
             { id: 'reporthub-analysis', title: 'ReportHub', icon: Database },
-            { id: 'allurehub-analysis', title: 'AllureHub', icon: Activity },
+            { id: 'observabilityhub-analysis', title: 'ObservabilityHub', icon: Activity },
             { id: 'aihub-analysis', title: 'AI Hub', icon: Cpu },
             { id: 'cicdhub-analysis', title: 'CICD Hub', icon: GitBranch }
         ]
@@ -53,6 +55,19 @@ const navigation = [
 const Documentation = () => {
     const navigate = useNavigate();
     const [activeSection, setActiveSection] = useState('executive-summary');
+    const location = useLocation();
+
+    // Handle deep linking from other pages (via state or query param)
+    React.useEffect(() => {
+        const queryParams = new URLSearchParams(location.search);
+        const sectionParam = queryParams.get('section');
+
+        if (location.state && location.state.section) {
+            setActiveSection(location.state.section);
+        } else if (sectionParam) {
+            setActiveSection(sectionParam);
+        }
+    }, [location]);
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
     const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
@@ -62,13 +77,17 @@ const Documentation = () => {
             case 'executive-summary':
                 return <ExecutiveSummary />;
             case 'reporthub-analysis':
-                return <ReportHubAnalysis />;
-            case 'allurehub-analysis':
-                return <AllureHubAnalysis />;
+                return <ReportHubInfo />;
+            case 'observabilityhub-analysis':
+                return <ObservabilityHubInfo />;
+            case 'api-dependencies':
+                return <ApiReferenceContent />;
+            case 'design-guide':
+                return <DesignSystemInfo />;
             case 'aihub-analysis':
-                return <AIHubAnalysis />;
+                return <AIHubInfo />;
             case 'cicdhub-analysis':
-                return <CICDHubAnalysis />;
+                return <CICDHubInfo />;
             default:
                 return <div className="p-8 text-center text-gray-500">Content for {activeSection} is coming soon...</div>;
         }
@@ -105,13 +124,7 @@ const Documentation = () => {
                                                 key={item.id}
                                                 variant={activeSection === item.id ? "secondary" : "ghost"}
                                                 className={`w-full justify-start ${activeSection === item.id ? 'bg-purple-50 text-purple-700 dark:bg-purple-900/20 dark:text-purple-300' : ''}`}
-                                                onClick={() => {
-                                                    if (item.id === 'api-dependencies') {
-                                                        navigate('/api-reference');
-                                                    } else {
-                                                        setActiveSection(item.id);
-                                                    }
-                                                }}
+                                                onClick={() => setActiveSection(item.id)}
                                             >
                                                 <item.icon className="mr-2 h-4 w-4" />
                                                 {item.title}

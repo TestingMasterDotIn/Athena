@@ -4,7 +4,8 @@ import path from 'path';
 import cors from 'cors';
 import compression from 'compression';
 import { fileURLToPath } from 'url';
-import { scanAllureReports } from './src/ReportScanner/api/scan-allure-reports.js';
+import pwTestResults from './src/Schema/PWTestResults.js';
+
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -25,9 +26,28 @@ app.use((req, res, next) => {
   next();
 });
 
-// Import the new Allure reports scanner and optimized endpoints
 
+// Recursive function to find test-results.json files
+const findPlaywrightReports = (dir, fileList = []) => {
+  const files = fs.readdirSync(dir);
 
+  files.forEach(file => {
+    const filePath = path.join(dir, file);
+    const stat = fs.statSync(filePath);
+
+    if (stat.isDirectory()) {
+      if (file !== 'node_modules' && file !== '.git') { // basic ignore
+        findPlaywrightReports(filePath, fileList);
+      }
+    } else {
+      if (file === 'test-results.json') {
+        fileList.push(filePath);
+      }
+    }
+  });
+
+  return fileList;
+};
 
 // API endpoint to fetch test source code
 app.get('/api/test-source', (req, res) => {
@@ -62,8 +82,39 @@ app.get('/api/test-source', (req, res) => {
   }
 });
 
-// API endpoint to scan Allure reports with detailed parsing
-app.get('/api/scan-allure-reports', scanAllureReports);
+// API endpoint to get Playwright History
+app.get('/api/pw-history', (req, res) => {
+  try {
+    const scanDir = path.resolve(process.cwd(), SCAN_DIRECTORY);
+
+    if (fs.existsSync(scanDir)) {
+      const reportFiles = findPlaywrightReports(scanDir);
+      console.log(`[PW Scanner] Found ${reportFiles.length} Playwright reports.`);
+
+      reportFiles.forEach(subPath => {
+        try {
+          const rawData = fs.readFileSync(subPath, 'utf8');
+          const json = JSON.parse(rawData);
+          // Use relative path from SCAN_DIRECTORY as ID part if reasonable, or absolute path
+          // Using absolute path for robustness in schema logic
+          pwTestResults.addResult(json, subPath);
+        } catch (e) {
+          console.error(`[PW Scanner] Error reading ${subPath}:`, e);
+        }
+      });
+
+      // Prune stale entries that are no longer in reportFiles
+      pwTestResults.sync(reportFiles);
+    } else {
+      console.warn(`[PW Scanner] Directory not found: ${scanDir}`);
+    }
+
+    res.json(pwTestResults.getHistory());
+  } catch (error) {
+    console.error('Error fetching/scanning PW history:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
 
 const server = app.listen(PORT, () => {
   console.log(`\n${'='.repeat(60)}`);

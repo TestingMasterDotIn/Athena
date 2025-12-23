@@ -34,6 +34,9 @@ export interface TestBehavior {
   suiteName?: string;
   threadId?: string;
   runId?: string;
+  project?: string;
+  category?: string;
+  occurrenceCount?: number;
 }
 
 export interface CategoryChild {

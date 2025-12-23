@@ -25,6 +25,7 @@ interface Report {
     status: 'passed' | 'failed' | 'warning';
     tests: { total: number; passed: number; failed: number; skipped: number };
     duration: string;
+    relativePath?: string;
 }
 
 interface ReportCardProps {
@@ -62,7 +63,9 @@ export const ReportCard: React.FC<ReportCardProps> = ({ report, onClick, index =
     const handleCheckboxClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (onToggleSelect && !isDisabled) {
-            onToggleSelect(report.name);
+            if (onToggleSelect && !isDisabled) {
+                onToggleSelect(report.relativePath || report.name);
+            }
         }
     };
 

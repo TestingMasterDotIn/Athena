@@ -37,13 +37,14 @@ const formatDuration = (durationMs: number): string => {
   }
 };
 
+import { ObservabilityFilterBar } from "./components/ObservabilityFilterBar";
+
 export default function Timeline() {
   const { testData, loading } = useTestData();
-  const { projectFilter } = useData();
+  const { projectFilter, dateRange, selectedCategories } = useData();
   const [groupBy, setGroupBy] = useState<'thread' | 'suite' | 'status'>('thread');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showConcurrency, setShowConcurrency] = useState(true);
-  const [dateFilter, setDateFilter] = useState<'today' | '3d' | '7d' | '14d' | '30d' | 'all'>('7d');
 
   const calculateConcurrentPeaks = (tests: TestBehavior[]) => {
     const events: { time: number; type: 'start' | 'end' }[] = [];
@@ -77,34 +78,31 @@ export default function Timeline() {
     let allTests = testData?.tests || [];
 
     // Apply project filter
+    // Apply project filter
     if (projectFilter !== 'all') {
-      allTests = allTests.filter(test => test.packageName === projectFilter);
+      allTests = allTests.filter(test => test.packageName === projectFilter || test.project === projectFilter);
+    }
+
+    // Apply category filter
+    if (selectedCategories.length > 0) {
+      allTests = allTests.filter(test => test.category && selectedCategories.includes(test.category));
     }
 
     if (!allTests || allTests.length === 0) return { groups: [], stats: { totalDuration: 0, parallelEfficiency: 0 } };
-
-    // Apply date filter
-    const now = new Date();
-    const dateFilterMs = {
-      'today': 24 * 60 * 60 * 1000,
-      '3d': 3 * 24 * 60 * 60 * 1000,
-      '7d': 7 * 24 * 60 * 60 * 1000,
-      '14d': 14 * 24 * 60 * 60 * 1000,
-      '30d': 30 * 24 * 60 * 60 * 1000,
-      'all': Infinity
-    };
-
-    const cutoffTime = dateFilter === 'all' ? 0 : now.getTime() - dateFilterMs[dateFilter];
 
     const tests = allTests.filter(test => {
       // Apply status filter
       if (statusFilter !== 'all' && test.status !== statusFilter) return false;
 
       // Apply date filter
-      if (dateFilter !== 'all') {
-        if (!test.time?.start) return false; // Skip tests without timestamps
+      if (dateRange.start || dateRange.end) {
+        if (!test.time?.start) return false;
         const testTime = test.time.start < 10000000000 ? test.time.start * 1000 : test.time.start;
-        if (testTime < cutoffTime) return false;
+        const testDate = new Date(testTime);
+
+        if (isNaN(testDate.getTime())) return false;
+        if (dateRange.start && testDate < dateRange.start) return false;
+        if (dateRange.end && testDate > dateRange.end) return false;
       }
 
       return true;
@@ -173,7 +171,7 @@ export default function Timeline() {
       groups: Array.from(groups.entries()).map(([name, tests]) => ({ name, tests })),
       stats: { totalDuration, parallelEfficiency }
     };
-  }, [testData?.tests, groupBy, statusFilter, dateFilter, projectFilter]);
+  }, [testData?.tests, groupBy, statusFilter, dateRange, projectFilter, selectedCategories]);
 
   if (loading) {
     return (
@@ -246,6 +244,11 @@ export default function Timeline() {
             </GlowingCard>
           </div> */}
 
+        {/* Filter Bar */}
+        <div className="flex justify-end mb-4 bg-white/50 dark:bg-slate-900/50 p-2 rounded-xl backdrop-blur-sm border border-white/20 dark:border-white/5">
+          <ObservabilityFilterBar />
+        </div>
+
         {/* Enhanced Controls with iOS styling */}
 
         <GlowingCard className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 border border-white/20 dark:border-gray-700/30" glowColor="violet">
@@ -260,22 +263,6 @@ export default function Timeline() {
           <CardContent>
             <div className="flex flex-col md:flex-row gap-4 items-center">
               <div className="flex items-center gap-4 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Date:</span>
-                  <Select value={dateFilter} onValueChange={(value: 'today' | '3d' | '7d' | '14d' | '30d' | 'all') => setDateFilter(value)}>
-                    <SelectTrigger className="w-[120px] backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border border-white/30 dark:border-gray-700/30">
-                      <SelectItem value="today">Today</SelectItem>
-                      <SelectItem value="3d">Last 3 days</SelectItem>
-                      <SelectItem value="7d">Last 7 days</SelectItem>
-                      <SelectItem value="14d">Last 14 days</SelectItem>
-                      <SelectItem value="30d">Last 30 days</SelectItem>
-                      <SelectItem value="all">All time</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
 
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Group by:</span>
@@ -322,11 +309,10 @@ export default function Timeline() {
 
 
         {/* Filter Summary */}
-        {(dateFilter !== 'all' || statusFilter !== 'all') && (
+        {(statusFilter !== 'all') && (
           <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3">
             <div className="text-sm text-blue-700 dark:text-blue-300">
               <strong>Active Filters:</strong>
-              {dateFilter !== 'all' && <span className="ml-2">Date: {dateFilter === 'today' ? 'Today' : `Last ${dateFilter}`}</span>}
               {statusFilter !== 'all' && <span className="ml-2">Status: {statusFilter}</span>}
               <span className="ml-2">• Showing {filteredTestsForStats.length} of {testData?.tests?.length || 0} tests</span>
             </div>

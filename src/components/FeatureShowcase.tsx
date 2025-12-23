@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { GlowingCard, PulsingDot, ParticleField } from '@/components/ReactBitsAnimations';
 import ShinyText from '@/components/ShinyText';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 // Define the feature types based on Athena Hubs
 type FeatureId = 'reporthub' | 'observability' | 'aihub' | 'cicd';
@@ -47,27 +48,24 @@ const FeatureShowcase = () => {
   useEffect(() => {
     const fetchReports = async () => {
       try {
-        const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-        const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data.reports && Array.isArray(data.reports)) {
-            const mappedReports = data.reports.map((r: any) => ({
-              project: r.projectName || 'Unknown Project',
-              name: r.folderName || 'Unknown Report',
-              date: r.date || new Date().toISOString(),
-              runIndex: r.runIndex || 0,
-              status: r.summary.failed > 0 ? 'failed' : r.summary.broken > 0 ? 'warning' : 'passed',
-              tests: {
-                total: r.summary.total,
-                passed: r.summary.passed,
-                failed: r.summary.failed,
-                skipped: r.summary.skipped
-              },
-              duration: formatDuration(r.summary.duration)
-            })).slice(0, 5);
-            setReports(mappedReports);
-          }
+        const reportsList = await pwHistoryService.getReportsList();
+
+        if (reportsList && Array.isArray(reportsList)) {
+          const mappedReports = reportsList.map((r) => ({
+            project: r.projectName || 'Unknown Project',
+            name: r.folderName || 'Unknown Report',
+            date: r.date || new Date().toISOString(),
+            runIndex: r.runIndex || 0,
+            status: (r.summary.failed > 0) ? 'failed' : (r.summary.broken > 0 ? 'warning' : 'passed'),
+            tests: {
+              total: r.summary.total,
+              passed: r.summary.passed,
+              failed: r.summary.failed,
+              skipped: r.summary.skipped
+            },
+            duration: formatDuration(r.summary.duration)
+          })).slice(0, 5);
+          setReports(mappedReports as Report[]);
         }
       } catch (error) {
         console.error("Failed to fetch reports:", error);

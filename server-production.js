@@ -4,6 +4,7 @@ import path from 'path';
 import cors from 'cors';
 import compression from 'compression';
 import { fileURLToPath } from 'url';
+import pwTestResults from './src/Schema/PWTestResults.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,34 +45,61 @@ app.use((req, res, next) => {
   next();
 });
 
-// Import the Allure reports scanner from the external module
-let scanAllureReports;
-try {
-  const scannerPath = './src/ReportScanner/api/scan-allure-reports.js';
-  console.log('Attempting to import scanAllureReports from:', path.resolve(__dirname, scannerPath));
-  const module = await import(scannerPath);
-  scanAllureReports = module.scanAllureReports;
-  console.log('✅ Successfully imported scanAllureReports');
-} catch (importError) {
-  console.error('⚠️  Failed to import scanAllureReports:', importError.message);
-  console.error('Import error stack:', importError.stack);
-  scanAllureReports = (req, res) => {
-    res.status(503).json({
-      success: false,
-      error: 'Allure report scanner module not available',
-      details: importError.message,
-      attemptedPath: path.resolve(__dirname, './src/ReportScanner/api/scan-allure-reports.js')
-    });
-  };
-}
+// Recursive function to find test-results.json files
+const findPlaywrightReports = (dir, fileList = []) => {
+  const files = fs.readdirSync(dir);
+
+  files.forEach(file => {
+    const filePath = path.join(dir, file);
+    const stat = fs.statSync(filePath);
+
+    if (stat.isDirectory()) {
+      if (file !== 'node_modules' && file !== '.git') { // basic ignore
+        findPlaywrightReports(filePath, fileList);
+      }
+    } else {
+      if (file === 'test-results.json') {
+        fileList.push(filePath);
+      }
+    }
+  });
+
+  return fileList;
+};
 
 
-// API endpoint to scan Allure reports with detailed parsing - using the imported function
-app.get('/api/scan-allure-reports', (req, res) => {
-  // Pass the scan directory information to the imported function
-  req.scanDirectory = SCAN_DIRECTORY;
-  req.basePath = __dirname;
-  scanAllureReports(req, res);
+// API endpoint to get Playwright History
+app.get('/api/pw-history', (req, res) => {
+  try {
+    const scanDir = path.resolve(process.cwd(), SCAN_DIRECTORY);
+
+    if (fs.existsSync(scanDir)) {
+      const reportFiles = findPlaywrightReports(scanDir);
+      console.log(`[PW Scanner] Found ${reportFiles.length} Playwright reports.`);
+
+      reportFiles.forEach(subPath => {
+        try {
+          const rawData = fs.readFileSync(subPath, 'utf8');
+          const json = JSON.parse(rawData);
+          // Use relative path from SCAN_DIRECTORY as ID part if reasonable, or absolute path
+          // Using absolute path for robustness in schema logic
+          pwTestResults.addResult(json, subPath);
+        } catch (e) {
+          console.error(`[PW Scanner] Error reading ${subPath}:`, e);
+        }
+      });
+
+      // Prune stale entries that are no longer in reportFiles
+      pwTestResults.sync(reportFiles);
+    } else {
+      console.warn(`[PW Scanner] Directory not found: ${scanDir}`);
+    }
+
+    res.json(pwTestResults.getHistory());
+  } catch (error) {
+    console.error('Error fetching/scanning PW history:', error);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 // Serve static files from Reports directory at /Reports path

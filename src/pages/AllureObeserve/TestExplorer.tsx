@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Search, Filter, Eye, ChevronDown, Clock, RotateCcw, AlertCircle, CheckCircle, XCircle, MinusCircle, TestTube, ChevronLeft, ChevronRight } from "lucide-react";
 import { useData, useTestData } from "@/context/DataContext";
 import { TestBehavior } from "@/types/behaviors";
-import ExportButtons from "@/components/widgets/ExportButtons";
+
 import { GlowingCard } from "@/components/ReactBitsAnimations";
 
 const statusIcons = {
@@ -44,24 +44,27 @@ function useDebounce<T>(value: T, delay: number): T {
   return debouncedValue;
 }
 
+import { ObservabilityFilterBar } from "./components/ObservabilityFilterBar";
+
 export default function TestExplorer() {
   const { testData, loading } = useTestData();
-  const { projectFilter } = useData();
+  const { projectFilter, dateRange, selectedCategories } = useData();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<string>("name");
-  const [selectedTest, setSelectedTest] = useState<TestBehavior | null>(null);
+  // Change state to hold an array of executions (the history)
+  const [selectedGroup, setSelectedGroup] = useState<TestBehavior[] | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
-  
+
   // Debounced search for better performance
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
-  
+
   // Ref for table container
   const tableRef = useRef<HTMLDivElement>(null);
 
-  // Optimized filtering with memoization
-  const filteredTests = useMemo(() => {
+  // Optimized filtering and grouping
+  const groupedTests = useMemo(() => {
     if (!testData?.tests) return [];
 
     let filtered = testData.tests;
@@ -75,10 +78,7 @@ export default function TestExplorer() {
     if (debouncedSearchTerm.trim()) {
       const searchLower = debouncedSearchTerm.toLowerCase();
       filtered = filtered.filter(test => {
-        // Early return for performance
         if (!test) return false;
-        
-        // Check each field and return as soon as a match is found
         return (
           (test.name && test.name.toLowerCase().includes(searchLower)) ||
           (test.fullName && test.fullName.toLowerCase().includes(searchLower)) ||
@@ -93,14 +93,36 @@ export default function TestExplorer() {
       filtered = filtered.filter(test => test.status === statusFilter);
     }
 
-    return filtered;
+    // GROUPING LOGIC: Group by fullName (or name as fallback)
+    const groups = new Map<string, TestBehavior[]>();
+    filtered.forEach(test => {
+      const key = test.fullName || test.name;
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key)!.push(test);
+    });
+
+    // Convert map to array of groups, sorting each group's history by time (newest first)
+    const result: TestBehavior[][] = [];
+    groups.forEach(group => {
+      // Sort executions within the group by start time descending
+      group.sort((a, b) => (b.time?.start || 0) - (a.time?.start || 0));
+      result.push(group);
+    });
+
+    return result;
   }, [testData?.tests, debouncedSearchTerm, statusFilter, projectFilter]);
 
-  // Separate sorting to avoid re-filtering when sort changes
-  const sortedTests = useMemo(() => {
-    const sorted = [...filteredTests];
-    
-    sorted.sort((a, b) => {
+  // Sorting logic for Groups
+  const sortedGroups = useMemo(() => {
+    const sorted = [...groupedTests];
+
+    sorted.sort((groupA, groupB) => {
+      // Compare based on the LATEST execution (index 0)
+      const a = groupA[0];
+      const b = groupB[0];
+
       switch (sortBy) {
         case "name":
           return (a.name || '').localeCompare(b.name || '');
@@ -116,15 +138,15 @@ export default function TestExplorer() {
     });
 
     return sorted;
-  }, [filteredTests, sortBy]);
+  }, [groupedTests, sortBy]);
 
   // Pagination calculations
-  const totalPages = Math.ceil(sortedTests.length / itemsPerPage);
-  const paginatedTests = useMemo(() => {
+  const totalPages = Math.ceil(sortedGroups.length / itemsPerPage);
+  const paginatedGroups = useMemo(() => {
     const startIndex = (currentPage - 1) * itemsPerPage;
     const endIndex = startIndex + itemsPerPage;
-    return sortedTests.slice(startIndex, endIndex);
-  }, [sortedTests, currentPage, itemsPerPage]);
+    return sortedGroups.slice(startIndex, endIndex);
+  }, [sortedGroups, currentPage, itemsPerPage]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -133,6 +155,11 @@ export default function TestExplorer() {
 
   const formatDuration = useCallback((duration: number) => {
     return `${Math.round(duration / 1000)}s`;
+  }, []);
+
+  const formatDate = useCallback((timestamp?: number) => {
+    if (!timestamp) return "-";
+    return new Date(timestamp).toLocaleString();
   }, []);
 
   const handlePageChange = useCallback((newPage: number) => {
@@ -151,257 +178,194 @@ export default function TestExplorer() {
     );
   }
 
-  const renderTestRow = (test: TestBehavior, index: number) => (
-    <TableRow key={test.uid || index}>
-      <TableCell className="font-medium">
-        <div>
-          <div className="font-semibold">{test.name}</div>
-          {test.fullName && test.fullName !== test.name && (
-            <div className="text-xs text-muted-foreground truncate max-w-[300px]">
-              {test.fullName}
+  const renderTestRow = (group: TestBehavior[], index: number) => {
+    const latestTest = group[0]; // The most recent execution
+    const historyCount = group.length;
+
+    // We use the latest test's UID or create a compound key if needed
+    return (
+      <TableRow key={latestTest.uid || index}>
+        <TableCell className="font-medium">
+          <div>
+            <div className="font-semibold">{latestTest.name}</div>
+            {latestTest.fullName && latestTest.fullName !== latestTest.name && (
+              <div className="text-xs text-muted-foreground truncate max-w-[300px]">
+                {latestTest.fullName}
+              </div>
+            )}
+            {historyCount > 1 && (
+              <Badge variant="outline" className="mt-1 text-[10px] h-5 border-blue-200 text-blue-700 dark:border-blue-800 dark:text-blue-300">
+                <RotateCcw className="h-3 w-3 mr-1" />
+                {historyCount} executions
+              </Badge>
+            )}
+          </div>
+        </TableCell>
+        <TableCell>
+          <Badge className={statusColors[latestTest.status]} variant="secondary">
+            <div className="flex items-center gap-1">
+              {statusIcons[latestTest.status]}
+              {latestTest.status}
             </div>
+          </Badge>
+        </TableCell>
+        <TableCell>
+          <div className="flex items-center gap-1">
+            <Clock className="h-3 w-3" />
+            {formatDuration(latestTest.duration || 0)}
+          </div>
+        </TableCell>
+        <TableCell>
+          {latestTest.retryCount && latestTest.retryCount > 0 ? (
+            <div className="flex items-center gap-1">
+              <RotateCcw className="h-3 w-3" />
+              {latestTest.retryCount}
+            </div>
+          ) : (
+            "-"
           )}
-        </div>
-      </TableCell>
-      <TableCell>
-        <Badge className={statusColors[test.status]} variant="secondary">
-          <div className="flex items-center gap-1">
-            {statusIcons[test.status]}
-            {test.status}
-          </div>
-        </Badge>
-      </TableCell>
-      <TableCell>
-        <div className="flex items-center gap-1">
-          <Clock className="h-3 w-3" />
-          {formatDuration(test.duration || 0)}
-        </div>
-      </TableCell>
-      <TableCell>
-        {test.retryCount && test.retryCount > 0 ? (
-          <div className="flex items-center gap-1">
-            <RotateCcw className="h-3 w-3" />
-            {test.retryCount}
-          </div>
-        ) : (
-          "-"
-        )}
-      </TableCell>
-      <TableCell>
-        <span className="text-sm text-muted-foreground">
-          {test.suiteName || test.packageName || "-"}
-        </span>
-      </TableCell>
-      <TableCell>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSelectedTest(test)}
-            >
-              <Eye className="h-4 w-4" />
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{selectedTest?.name}</DialogTitle>
-              <DialogDescription>Test execution details</DialogDescription>
-            </DialogHeader>
-            
-            {selectedTest && (
-              <div className="space-y-6">
-                {/* Basic Info */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-sm font-medium">Status</label>
-                    <div className="mt-1">
-                      <Badge className={statusColors[selectedTest.status]} variant="secondary">
-                        <div className="flex items-center gap-1">
-                          {statusIcons[selectedTest.status]}
-                          {selectedTest.status}
+        </TableCell>
+        <TableCell>
+          <span className="text-sm text-muted-foreground">
+            {latestTest.suiteName || latestTest.packageName || "-"}
+          </span>
+        </TableCell>
+        <TableCell>
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedGroup(group)}
+              >
+                <Eye className="h-4 w-4" />
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+              {selectedGroup && selectedGroup.some(g => g.uid === latestTest.uid) ? (
+                <>
+                  <DialogHeader>
+                    <DialogTitle>{selectedGroup[0].name}</DialogTitle>
+                    <DialogDescription>
+                      Latest execution details and history
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="space-y-6 mt-2">
+                    {/* Latest Execution Details */}
+                    <div className="border rounded-lg p-4 bg-slate-50 dark:bg-slate-900/50">
+                      <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                        Latest Execution
+                      </h3>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground">Status</label>
+                          <div className="mt-1">
+                            <Badge className={statusColors[selectedGroup[0].status]} variant="secondary">
+                              <div className="flex items-center gap-1">
+                                {statusIcons[selectedGroup[0].status]}
+                                {selectedGroup[0].status}
+                              </div>
+                            </Badge>
+                          </div>
                         </div>
-                      </Badge>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium">Duration</label>
-                    <div className="mt-1 text-sm">{formatDuration(selectedTest.duration || 0)}</div>
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium">UID</label>
-                    <div className="mt-1 text-sm font-mono">{selectedTest.uid || "N/A"}</div>
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium">Thread</label>
-                    <div className="mt-1 text-sm">{selectedTest.threadId || "N/A"}</div>
-                  </div>
-                </div>
-
-                {/* Full Name */}
-                {selectedTest.fullName && (
-                  <div>
-                    <label className="text-sm font-medium">Full Name</label>
-                    <div className="mt-1 text-sm font-mono bg-muted p-2 rounded">
-                      {selectedTest.fullName}
-                    </div>
-                  </div>
-                )}
-
-                {/* Parameters */}
-                {selectedTest.parameters && selectedTest.parameters.length > 0 && (
-                  <div>
-                    <label className="text-sm font-medium">Parameters</label>
-                    <div className="mt-1 space-y-1">
-                      {selectedTest.parameters.map((param, idx) => (
-                        <div key={idx} className="text-sm bg-muted p-2 rounded">
-                          <span className="font-medium">{param.name}:</span> {param.value}
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground">Time</label>
+                          <div className="mt-1 text-sm font-mono">{formatDate(selectedGroup[0].time?.start)}</div>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground">Duration</label>
+                          <div className="mt-1 text-sm font-mono">{formatDuration(selectedGroup[0].duration || 0)}</div>
+                        </div>
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground">Thread</label>
+                          <div className="mt-1 text-sm font-mono">{selectedGroup[0].threadId || "N/A"}</div>
+                        </div>
+                      </div>
 
-                {/* Error Details */}
-                {selectedTest.statusDetails && (
-                  <Collapsible>
-                    <CollapsibleTrigger asChild>
-                      <Button variant="outline" className="w-full">
-                        <ChevronDown className="h-4 w-4 mr-2" />
-                        Error Details
-                      </Button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-2">
-                      {selectedTest.statusDetails.message && (
-                        <div className="mb-4">
-                          <label className="text-sm font-medium">Message</label>
-                          <div className="mt-1 text-sm bg-red-50 dark:bg-red-900/20 p-3 rounded border">
-                            {selectedTest.statusDetails.message}
+                      {/* Error Details for Latest */}
+                      {selectedGroup[0].statusDetails?.message && (
+                        <div className="mt-4">
+                          <label className="text-xs font-medium text-muted-foreground">Error Message</label>
+                          <div className="mt-1 text-sm bg-red-50 dark:bg-red-900/20 p-3 rounded border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 font-mono text-xs whitespace-pre-wrap">
+                            {selectedGroup[0].statusDetails.message}
                           </div>
                         </div>
                       )}
-                      {selectedTest.statusDetails.trace && (
-                        <div>
-                          <label className="text-sm font-medium">Stack Trace</label>
-                          <pre className="mt-1 text-xs bg-muted p-3 rounded overflow-x-auto">
-                            {selectedTest.statusDetails.trace}
-                          </pre>
-                        </div>
-                      )}
-                    </CollapsibleContent>
-                  </Collapsible>
-                )}
+                    </div>
 
-                {/* Tags */}
-                {selectedTest.tags && selectedTest.tags.length > 0 && (
-                  <div>
-                    <label className="text-sm font-medium">Tags</label>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {selectedTest.tags.map((tag, idx) => (
-                        <Badge key={idx} variant="outline" className="text-xs">
-                          {tag}
-                        </Badge>
-                      ))}
+                    {/* Execution History Table */}
+                    <div>
+                      <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
+                        <RotateCcw className="h-4 w-4 text-muted-foreground" />
+                        Execution History
+                      </h3>
+                      <div className="border rounded-md overflow-hidden">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="bg-muted/50">
+                              <TableHead className="h-8 text-xs">Time</TableHead>
+                              <TableHead className="h-8 text-xs">Status</TableHead>
+                              <TableHead className="h-8 text-xs">Duration</TableHead>
+                              <TableHead className="h-8 text-xs">Error/Message</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {selectedGroup.map((run, idx) => (
+                              <TableRow key={run.uid || idx} className="hover:bg-muted/30">
+                                <TableCell className="py-2 text-xs font-mono">
+                                  {formatDate(run.time?.start)}
+                                </TableCell>
+                                <TableCell className="py-2">
+                                  <div className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded-full w-fit ${run.status === 'passed' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' :
+                                    run.status === 'failed' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-gray-100 text-gray-700'
+                                    }`}>
+                                    {/* Tiny icons for history list */}
+                                    {run.status === 'passed' && <CheckCircle className="h-3 w-3" />}
+                                    {run.status === 'failed' && <XCircle className="h-3 w-3" />}
+                                    {run.status}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="py-2 text-xs font-mono">
+                                  {formatDuration(run.duration)}
+                                </TableCell>
+                                <TableCell className="py-2 text-xs max-w-[250px] truncate text-muted-foreground">
+                                  {run.statusDetails?.message || "-"}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      </TableCell>
-    </TableRow>
-  );
+                </>
+              ) : (
+                <div className="p-8 text-center text-muted-foreground">
+                  No details available
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
+        </TableCell>
+      </TableRow>
+    );
+  };
 
   return (
     <div className="min-h-screen px-6 pb-6 pt-2 bg-gray-50 dark:bg-gray-900">
-      
+
       <div className="max-w-7xl mx-auto space-y-4 relative z-10">
-        {/* Header with Export Buttons */}
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 mb-8">
-          <div className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700/30">
-            <div className="flex items-center gap-2">
-              {testData && (
-                <ExportButtons 
-                  testData={testData} 
-                  filteredTests={paginatedTests}
-                />
-              )}
-            </div>
-          </div>
+
+        {/* Filter Bar */}
+        <div className="flex justify-end mb-4 bg-white/50 dark:bg-slate-900/50 p-2 rounded-xl backdrop-blur-sm border border-white/20 dark:border-white/5">
+          <ObservabilityFilterBar />
         </div>
 
-        {/* Enhanced Filters and Search */}
-        <GlowingCard className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 border border-white/20 dark:border-gray-700/30" glowColor="emerald">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-              <div className="p-2 bg-emerald-500/10 rounded-lg">
-                <Filter className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              Filters & Search
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex flex-col md:flex-row gap-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search tests by name..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30"
-                  />
-                </div>
-                
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-[150px] backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30">
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Status</SelectItem>
-                    <SelectItem value="passed">Passed</SelectItem>
-                    <SelectItem value="failed">Failed</SelectItem>
-                    <SelectItem value="broken">Broken</SelectItem>
-                    <SelectItem value="skipped">Skipped</SelectItem>
-                  </SelectContent>
-                </Select>
 
-                <Select value={sortBy} onValueChange={setSortBy}>
-                  <SelectTrigger className="w-[150px] backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30">
-                    <SelectValue placeholder="Sort by" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="name">Name</SelectItem>
-                    <SelectItem value="status">Status</SelectItem>
-                    <SelectItem value="duration">Duration</SelectItem>
-                    <SelectItem value="retries">Retries</SelectItem>
-                  </SelectContent>
-                </Select>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">Items per page:</span>
-                  <Select value={itemsPerPage.toString()} onValueChange={(value) => setItemsPerPage(parseInt(value))}>
-                    <SelectTrigger className="w-[100px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="10">10</SelectItem>
-                      <SelectItem value="25">25</SelectItem>
-                      <SelectItem value="50">50</SelectItem>
-                      <SelectItem value="100">100</SelectItem>
-                      <SelectItem value="200">200</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
 
-              <div className="text-sm text-gray-600 dark:text-gray-400">
-                Showing {paginatedTests.length} of {sortedTests.length} filtered results ({testData?.totalTests || 0} total tests)
-              </div>
-            </div>
-          </CardContent>
-        </GlowingCard>
 
         {/* Test Table with Pagination */}
         <GlowingCard className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 border border-white/20 dark:border-gray-700/30" glowColor="blue">
@@ -419,6 +383,66 @@ export default function TestExplorer() {
             </div>
           </CardHeader>
           <CardContent>
+            {/* Toolbar */}
+            <div className="mb-6 space-y-4">
+              <div className="flex flex-col xl:flex-row gap-4 justify-between">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search tests..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="pl-9 bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="w-[140px] bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800">
+                      <SelectValue placeholder="Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Status</SelectItem>
+                      <SelectItem value="passed">Passed</SelectItem>
+                      <SelectItem value="failed">Failed</SelectItem>
+                      <SelectItem value="broken">Broken</SelectItem>
+                      <SelectItem value="skipped">Skipped</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <Select value={sortBy} onValueChange={setSortBy}>
+                    <SelectTrigger className="w-[140px] bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800">
+                      <SelectValue placeholder="Sort by" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="name">Name</SelectItem>
+                      <SelectItem value="status">Status</SelectItem>
+                      <SelectItem value="duration">Duration</SelectItem>
+                      <SelectItem value="retries">Retries</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">Rows:</span>
+                    <Select value={itemsPerPage.toString()} onValueChange={(value) => setItemsPerPage(parseInt(value))}>
+                      <SelectTrigger className="w-[70px] h-9 bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="25">25</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-xs text-muted-foreground">
+                Showing {paginatedGroups.length} of {sortedGroups.length} unique tests ({testData?.totalTests || 0} executions)
+              </div>
+            </div>
+
             <div ref={tableRef} className="rounded-md border border-white/20 dark:border-gray-700/30">
               <Table>
                 <TableHeader>
@@ -432,8 +456,8 @@ export default function TestExplorer() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginatedTests.map((test, index) => renderTestRow(test, index))}
-                  {paginatedTests.length === 0 && (
+                  {paginatedGroups.map((group, index) => renderTestRow(group, index))}
+                  {paginatedGroups.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                         No tests found matching your filters
@@ -443,12 +467,12 @@ export default function TestExplorer() {
                 </TableBody>
               </Table>
             </div>
-            
+
             {/* Pagination Controls */}
-            {sortedTests.length > 0 && (
+            {sortedGroups.length > 0 && (
               <div className="flex items-center justify-between mt-4">
                 <div className="text-sm text-gray-600 dark:text-gray-400">
-                  Showing {((currentPage - 1) * itemsPerPage) + 1} to {Math.min(currentPage * itemsPerPage, sortedTests.length)} of {sortedTests.length} results
+                  Showing {((currentPage - 1) * itemsPerPage) + 1} to {Math.min(currentPage * itemsPerPage, sortedGroups.length)} of {sortedGroups.length} results
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -460,7 +484,7 @@ export default function TestExplorer() {
                     <ChevronLeft className="h-4 w-4" />
                     Previous
                   </Button>
-                  
+
                   <div className="flex items-center gap-1">
                     {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
                       let pageNum;
@@ -473,7 +497,7 @@ export default function TestExplorer() {
                       } else {
                         pageNum = currentPage - 2 + i;
                       }
-                      
+
                       return (
                         <Button
                           key={i}
@@ -487,7 +511,7 @@ export default function TestExplorer() {
                       );
                     })}
                   </div>
-                  
+
                   <Button
                     variant="outline"
                     size="sm"

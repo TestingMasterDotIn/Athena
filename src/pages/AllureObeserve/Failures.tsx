@@ -2,26 +2,26 @@ import { useState, useMemo, useEffect } from "react";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { AlertTriangle, ChevronDown, TrendingUp, Bug, AlertCircle, XCircle, CalendarIcon, ChevronLeft, ChevronRight, BarChart2, PieChart } from "lucide-react";
+
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AlertTriangle, ChevronDown, TrendingUp, Bug, XCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useData, useTestData } from "@/context/DataContext";
 import { TestBehavior, FailureCluster } from "@/types/behaviors";
-import { GlowingCard, PulsingDot } from "@/components/ReactBitsAnimations";
-import { format } from "date-fns";
+import { GlowingCard } from "@/components/ReactBitsAnimations";
 import { cn } from "@/lib/utils";
-import type { DateRange } from "react-day-picker";
 import FailureTrendChart from "@/components/charts/FailureTrendChart";
 import ErrorCategoryChart from "@/components/charts/ErrorCategoryChart";
+import { ObservabilityFilterBar } from "./components/ObservabilityFilterBar";
+import { FailureClusters } from "./components/FailureClusters";
+import { EnvironmentMatrix } from "./components/EnvironmentMatrix";
+import { PerformanceMonitor } from "./components/PerformanceMonitor";
 
 export default function Failures() {
   const { testData, loading } = useTestData();
-  const { projectFilter } = useData();
+  const { projectFilter, dateRange, selectedCategories } = useData();
   const [expandedClusters, setExpandedClusters] = useState<Set<number>>(new Set());
   const [expandedFailures, setExpandedFailures] = useState<Set<number>>(new Set());
-  const [dateRange, setDateRange] = useState<DateRange | undefined>();
   const [isTopFailuresExpanded, setIsTopFailuresExpanded] = useState(true);
   const [isErrorPatternsExpanded, setIsErrorPatternsExpanded] = useState(true);
   const [trendDays, setTrendDays] = useState<number | 'all'>(7);
@@ -40,10 +40,15 @@ export default function Failures() {
 
     // Apply project filter
     if (projectFilter !== 'all') {
-      filtered = filtered.filter(test => test.packageName === projectFilter);
+      filtered = filtered.filter(test => test.packageName === projectFilter || test.project === projectFilter);
     }
 
-    if (!dateRange?.from || !dateRange?.to) {
+    // Apply category filter
+    if (selectedCategories.length > 0) {
+      filtered = filtered.filter(test => test.category && selectedCategories.includes(test.category));
+    }
+
+    if (!dateRange?.start && !dateRange?.end) {
       return filtered;
     }
 
@@ -52,9 +57,13 @@ export default function Failures() {
       if (!test.time?.start) return false;
       const testDate = new Date(test.time.start);
       if (isNaN(testDate.getTime())) return false;
-      return testDate >= dateRange.from! && testDate <= dateRange.to!;
+
+      const afterStart = !dateRange.start || testDate >= dateRange.start;
+      const beforeEnd = !dateRange.end || testDate <= dateRange.end;
+
+      return afterStart && beforeEnd;
     });
-  }, [testData?.tests, dateRange, projectFilter]);
+  }, [testData?.tests, dateRange, projectFilter, selectedCategories]);
 
   const failureAnalysis = useMemo(() => {
     if (!filteredTests.length) return { clusters: [], topFailedTests: [] };
@@ -88,12 +97,35 @@ export default function Failures() {
     });
 
     const clusters: FailureCluster[] = Array.from(errorGroups.entries())
-      .map(([pattern, tests]) => ({
-        errorType: pattern,
-        count: tests.length,
-        tests,
-        pattern
-      }))
+      .map(([pattern, tests]) => {
+        // Deduplicate tests within the cluster by name
+        const uniqueTestsMap = new Map<string, TestBehavior>();
+        const testCounts = new Map<string, number>();
+
+        tests.forEach(test => {
+          // Count frequency
+          testCounts.set(test.name, (testCounts.get(test.name) || 0) + 1);
+
+          // Keep the latest execution for each test name
+          if (!uniqueTestsMap.has(test.name) || (test.time?.start || 0) > (uniqueTestsMap.get(test.name)?.time?.start || 0)) {
+            uniqueTestsMap.set(test.name, test);
+          }
+        });
+
+        const uniqueTests = Array.from(uniqueTestsMap.values())
+          .map(test => ({
+            ...test,
+            occurrenceCount: testCounts.get(test.name) || 1
+          }))
+          .sort((a, b) => (b.time?.start || 0) - (a.time?.start || 0));
+
+        return {
+          errorType: pattern,
+          count: tests.length, // Keep total count of ALL failures
+          tests: uniqueTests, // But show unique tests only
+          pattern
+        };
+      })
       .sort((a, b) => b.count - a.count);
 
     // Top failed tests by frequency
@@ -163,19 +195,9 @@ export default function Failures() {
     setExpandedClusters(newExpanded);
   };
 
-  const toggleFailure = (index: number) => {
-    const newExpanded = new Set(expandedFailures);
-    if (newExpanded.has(index)) {
-      newExpanded.delete(index);
-    } else {
-      newExpanded.add(index);
-    }
-    setExpandedFailures(newExpanded);
-  };
 
-  const handleDateRangeSelect = (range: DateRange | undefined) => {
-    setDateRange(range);
-  };
+
+
 
   if (loading) {
     return (
@@ -189,531 +211,318 @@ export default function Failures() {
     <div className="min-h-screen px-6 pb-6 pt-2 bg-gray-50 dark:bg-gray-900">
       <div className="max-w-7xl mx-auto space-y-6 relative z-10">
 
-        {/* Date Range Filter */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700/30">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    "w-[280px] justify-start text-left font-normal backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30",
-                    !dateRange && "text-muted-foreground"
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {dateRange?.from ? (
-                    dateRange.to ? (
-                      <>
-                        {format(dateRange.from, "LLL dd, y")} -{" "}
-                        {format(dateRange.to, "LLL dd, y")}
-                      </>
-                    ) : (
-                      format(dateRange.from, "LLL dd, y")
-                    )
-                  ) : (
-                    <span>Pick a date range</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border border-white/30 dark:border-gray-700/30">
-                <Calendar
-                  initialFocus
-                  mode="range"
-                  defaultMonth={dateRange?.from}
-                  selected={dateRange}
-                  onSelect={handleDateRangeSelect}
-                  numberOfMonths={2}
-                  className="pointer-events-auto"
-                />
-              </PopoverContent>
-            </Popover>
-          </div>
-          {dateRange && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setDateRange(undefined)}
-              className="text-gray-600 dark:text-gray-400"
-            >
-              Clear filter
-            </Button>
-          )}
+        {/* Filter Bar */}
+        <div className="flex justify-end mb-4 bg-white/50 dark:bg-slate-900/50 p-2 rounded-xl backdrop-blur-sm border border-white/20 dark:border-white/5">
+          <ObservabilityFilterBar />
         </div>
 
-        {/* Failure Overview Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="red">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-white/10 dark:border-white/5">
-              <CardTitle className="text-sm font-medium text-slate-700 dark:text-slate-300">Total Failures</CardTitle>
-              <div className="p-2 bg-red-500/20 rounded-xl">
-                <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <div className="text-4xl font-bold text-slate-800 dark:text-slate-100">{failureStats.total}</div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-2">
-                <span className="flex items-center gap-1 bg-red-500/10 text-red-600 px-2 py-0.5 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                  {failureStats.failed} failed
-                </span>
-                <span className="flex items-center gap-1 bg-orange-500/10 text-orange-600 px-2 py-0.5 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                  {failureStats.broken} broken
-                </span>
-              </p>
-            </CardContent>
-          </GlowingCard>
+        <Tabs defaultValue="overview" className="space-y-6">
+          <TabsList className="grid w-full grid-cols-4 max-w-[800px] mb-6">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="patterns" className="relative">
+              Smart Pattern Analysis
+              <span className="ml-2 flex h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+            </TabsTrigger>
+            <TabsTrigger value="environment">Environment Metric</TabsTrigger>
+            <TabsTrigger value="performance">Performance</TabsTrigger>
+          </TabsList>
 
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="orange">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-white/10 dark:border-white/5">
-              <CardTitle className="text-sm font-medium text-slate-700 dark:text-slate-300">Failure Rate</CardTitle>
-              <div className="p-2 bg-orange-500/20 rounded-xl">
-                <TrendingUp className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <div className="text-4xl font-bold text-slate-800 dark:text-slate-100">{failureStats.failureRate}%</div>
-              <div className="mt-2 h-1.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-orange-500 to-red-500 rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(parseFloat(failureStats.failureRate), 100)}%` }}
-                />
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-                {failureStats.total} of {failureStats.totalTests} tests executed
-              </p>
-            </CardContent>
-          </GlowingCard>
+          <TabsContent value="overview" className="space-y-6">
+            {/* Failure Overview Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="red">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-white/10 dark:border-white/5">
+                  <CardTitle className="text-sm font-medium text-slate-700 dark:text-slate-300">Total Failures</CardTitle>
+                  <div className="p-2 bg-red-500/20 rounded-xl">
+                    <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <div className="text-4xl font-bold text-slate-800 dark:text-slate-100">{failureStats.total}</div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-2">
+                    <span className="flex items-center gap-1 bg-red-500/10 text-red-600 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                      {failureStats.failed} failed
+                    </span>
+                    <span className="flex items-center gap-1 bg-orange-500/10 text-orange-600 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                      {failureStats.broken} broken
+                    </span>
+                  </p>
+                </CardContent>
+              </GlowingCard>
 
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="yellow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-white/10 dark:border-white/5">
-              <CardTitle className="text-sm font-medium text-slate-700 dark:text-slate-300">Error Patterns</CardTitle>
-              <div className="p-2 bg-yellow-500/20 rounded-xl">
-                <Bug className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <div className="text-4xl font-bold text-slate-800 dark:text-slate-100">{failureAnalysis.clusters.length}</div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1 mt-2">
-                <PulsingDot color="yellow" size="sm" />
-                Unique error types identified
-              </p>
-            </CardContent>
-          </GlowingCard>
-        </div>
+              <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="orange">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-white/10 dark:border-white/5">
+                  <CardTitle className="text-sm font-medium text-slate-700 dark:text-slate-300">Failure Rate</CardTitle>
+                  <div className="p-2 bg-orange-500/20 rounded-xl">
+                    <TrendingUp className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <div className="text-4xl font-bold text-slate-800 dark:text-slate-100">{failureStats.failureRate}%</div>
+                  <div className="mt-2 h-1.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-orange-500 to-red-500 rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(parseFloat(failureStats.failureRate), 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                    {failureStats.total} of {failureStats.totalTests} tests executed
+                  </p>
+                </CardContent>
+              </GlowingCard>
+            </div>
 
-        {/* Analytics Charts Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="blue">
-            <CardHeader className="border-b border-white/10 dark:border-white/5 pb-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="flex items-center gap-3 text-lg font-bold text-slate-800 dark:text-slate-200">
-                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center">
-                      <BarChart2 className="h-4 w-4 text-white" />
+            {/* Charts Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="red">
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <CardTitle>Failure Trends</CardTitle>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={cn(trendDays === 7 && "bg-primary/20", "text-sm h-8 px-2")}
+                        onClick={() => setTrendDays(7)}
+                      >
+                        7 Days
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={cn(trendDays === 14 && "bg-primary/20", "text-sm h-8 px-2")}
+                        onClick={() => setTrendDays(14)}
+                      >
+                        14 Days
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={cn(trendDays === 'all' && "bg-primary/20", "text-sm h-8 px-2")}
+                        onClick={() => setTrendDays('all')}
+                      >
+                        All Time
+                      </Button>
                     </div>
-                    Failure Trends
-                  </CardTitle>
-                  <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Daily failure volume over time
-                  </CardDescription>
+                  </div>
+                  <CardDescription>Failure counts over time</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <FailureTrendChart days={trendDays === 'all' ? 30 : trendDays} />
+                </CardContent>
+              </GlowingCard>
+
+              <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="orange">
+                <CardHeader>
+                  <CardTitle>Top Error Categories</CardTitle>
+                  <CardDescription>Most frequent failure types</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ErrorCategoryChart clusters={failureAnalysis.clusters} />
+                </CardContent>
+              </GlowingCard>
+            </div>
+
+            {/* Error Patterns List */}
+            <Collapsible open={isErrorPatternsExpanded} onOpenChange={setIsErrorPatternsExpanded}>
+              <CollapsibleTrigger asChild>
+                <div className="flex items-center justify-between cursor-pointer group mb-4">
+                  <div className="flex items-center gap-2">
+                    <div className="p-2 bg-orange-500/10 rounded-lg group-hover:bg-orange-500/20 transition-colors">
+                      <AlertTriangle className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">
+                        Error Patterns
+                      </h2>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        {failureAnalysis.clusters.length} unique error types detected
+                      </p>
+                    </div>
+                  </div>
+                  <Button variant="ghost" size="icon" className="group-hover:bg-slate-100 dark:group-hover:bg-slate-800 transition-colors">
+                    <ChevronDown className={cn("h-5 w-5 transition-transform duration-300", isErrorPatternsExpanded ? "rotate-180" : "")} />
+                  </Button>
                 </div>
-                <div className="flex bg-slate-100 dark:bg-slate-800 rounded-lg p-1">
-                  {[7, 14, 30, 'all'].map((days) => (
-                    <button
-                      key={days}
-                      onClick={() => setTrendDays(days as number | 'all')}
-                      className={cn(
-                        "px-3 py-1 text-xs font-medium rounded-md transition-all",
-                        trendDays === days
-                          ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
-                          : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                      )}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="space-y-4">
+                  {paginatedClusters.map((cluster, index) => (
+                    <GlowingCard
+                      key={index}
+                      className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl overflow-hidden group hover:bg-white/30 dark:hover:bg-black/30 transition-all duration-300"
                     >
-                      {days === 'all' ? 'All' : `${days}d`}
-                    </button>
+                      <div
+                        className="p-4 cursor-pointer"
+                        onClick={() => toggleCluster(index)}
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20 font-medium">
+                                {cluster.count} occurrences
+                              </Badge>
+                              <Badge variant="outline" className="truncate max-w-[300px] border-slate-200 dark:border-slate-800">
+                                {cluster.tests[0]?.packageName || 'Unknown Package'}
+                              </Badge>
+                            </div>
+                            <p className="text-sm font-mono text-slate-700 dark:text-slate-300 line-clamp-2 bg-slate-50 dark:bg-slate-900/50 p-2 rounded-lg border border-slate-200 dark:border-slate-800">
+                              {cluster.errorType}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <ChevronDown className={cn("h-4 w-4 text-slate-400 transition-transform duration-300", expandedClusters.has(index) ? "rotate-180" : "")} />
+                          </div>
+                        </div>
+                      </div>
+
+                      {expandedClusters.has(index) && (
+                        <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/20 p-4 space-y-2 animate-in slide-in-from-top-2">
+                          {cluster.tests.map((test, i) => (
+                            <div key={i} className="flex items-center justify-between text-sm p-2 rounded-lg hover:bg-white dark:hover:bg-black/20 transition-colors">
+                              <div className="flex items-center gap-2">
+                                <span className={cn(
+                                  "w-2 h-2 rounded-full",
+                                  test.status === 'failed' ? "bg-red-500" : "bg-orange-500"
+                                )} />
+                                <span className="font-medium text-slate-700 dark:text-slate-200">{test.name}</span>
+                                {test.occurrenceCount && test.occurrenceCount > 1 && (
+                                  <Badge variant="outline" className="ml-2 text-[10px] h-5 border-slate-200 dark:border-slate-700">
+                                    {test.occurrenceCount}x
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="text-slate-500 text-xs">{test.suiteName}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </GlowingCard>
                   ))}
                 </div>
-              </div>
-            </CardHeader>
-            <CardContent className="p-4">
-              <FailureTrendChart days={trendDays} />
-            </CardContent>
-          </GlowingCard>
 
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="purple">
-            <CardHeader className="border-b border-white/10 dark:border-white/5 pb-4">
-              <CardTitle className="flex items-center gap-3 text-lg font-bold text-slate-800 dark:text-slate-200">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-purple-400 to-pink-500 flex items-center justify-center">
-                  <PieChart className="h-4 w-4 text-white" />
-                </div>
-                Error Categories
-              </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
-                Top 5 most frequent error patterns
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="p-4">
-              <ErrorCategoryChart clusters={failureAnalysis.clusters} />
-            </CardContent>
-          </GlowingCard>
-        </div>
-
-        {/* Top Failed Tests List */}
-        <Collapsible open={isTopFailuresExpanded}>
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="red">
-            <CollapsibleTrigger asChild>
-              <CardHeader className="cursor-pointer hover:bg-white/5 dark:hover:bg-white/5 transition-colors border-b border-white/10 dark:border-white/5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-400 to-orange-500 flex items-center justify-center shadow-lg shadow-red-500/20">
-                      <AlertTriangle className="h-5 w-5 text-white" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-xl font-bold text-slate-800 dark:text-slate-200">Top Failures</CardTitle>
-                      <CardDescription className="text-slate-600 dark:text-slate-400">
-                        Tests with the highest failure frequency
-                      </CardDescription>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {totalFailurePages > 1 && isTopFailuresExpanded && (
-                      <div className="text-sm font-medium text-slate-500 dark:text-slate-400 bg-white/10 dark:bg-black/10 px-3 py-1 rounded-full">
-                        Page {failurePage} of {totalFailurePages}
-                      </div>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsTopFailuresExpanded(!isTopFailuresExpanded);
-                      }}
-                      className="p-1 hover:bg-white/10 dark:hover:bg-white/10 rounded-full"
-                    >
-                      <ChevronDown className={`h-5 w-5 transition-transform duration-300 ${isTopFailuresExpanded ? '' : '-rotate-90'}`} />
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <CardContent className="p-6">
-                <div className="space-y-4">
-                  {paginatedFailures.map((item, index) => {
-                    const globalIndex = (failurePage - 1) * failuresPerPage + index;
-                    const isExpanded = expandedFailures.has(globalIndex);
-
-                    return (
-                      <Collapsible key={globalIndex} open={isExpanded}>
-                        <CollapsibleTrigger asChild>
-                          <div
-                            className="group cursor-pointer border border-white/40 dark:border-white/10 rounded-xl bg-white/40 dark:bg-black/40 hover:bg-white/60 dark:hover:bg-white/5 transition-all duration-300 shadow-sm hover:shadow-md"
-                            onClick={() => toggleFailure(globalIndex)}
-                          >
-                            <div className="flex items-center justify-between p-4">
-                              <div className="flex-1 min-w-0 mr-4">
-                                <div className="flex items-center gap-3 mb-1">
-                                  <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-200/50 dark:border-red-800/50">
-                                    {item.test.status}
-                                  </Badge>
-                                  <div className="font-semibold text-slate-800 dark:text-slate-200 truncate group-hover:text-primary transition-colors">
-                                    {item.test.name}
-                                  </div>
-                                </div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                                  <span>Duration: {Math.round((item.test.duration || 0) / 1000)}s</span>
-                                  {item.test.retryCount && item.test.retryCount > 0 && (
-                                    <>
-                                      <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
-                                      <span>{item.test.retryCount} retries</span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-4">
-                                <div className="text-right">
-                                  <div className="text-2xl font-bold text-red-600 dark:text-red-400 leading-none">{item.count}</div>
-                                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500 mt-1">failures</div>
-                                </div>
-                                <div className={`p-1 rounded-full bg-white/20 dark:bg-white/5 transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-white/30 dark:bg-white/10' : ''}`}>
-                                  <ChevronDown className="h-4 w-4 text-slate-500" />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="px-4 pb-4">
-                            <div className="bg-slate-50/50 dark:bg-black/20 border-x border-b border-white/20 dark:border-white/5 rounded-b-xl p-4 space-y-3 backdrop-blur-sm -mt-1 pt-6">
-                              {item.test.fullName && item.test.fullName !== item.test.name && (
-                                <div>
-                                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Full Name</span>
-                                  <div className="text-sm text-slate-700 dark:text-slate-300 mt-1 font-mono bg-white/50 dark:bg-white/5 p-2 rounded border border-white/20 dark:border-white/5">
-                                    {item.test.fullName}
-                                  </div>
-                                </div>
-                              )}
-                              {item.test.statusDetails?.message && (
-                                <div>
-                                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Error Message</span>
-                                  <div className="text-sm text-red-600 dark:text-red-400 mt-1 font-mono bg-red-50/50 dark:bg-red-900/10 p-3 rounded border border-red-100 dark:border-red-900/30 overflow-x-auto">
-                                    {item.test.statusDetails.message.split('\n')[0].substring(0, 300)}
-                                    {item.test.statusDetails.message.length > 300 && '...'}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </CollapsibleContent>
-                      </Collapsible>
-                    );
-                  })}
-                </div>
-
-                {/* Pagination Controls */}
-                {totalFailurePages > 1 && (
-                  <div className="flex items-center justify-center gap-2 mt-6 pt-6 border-t border-white/10 dark:border-white/5">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setFailurePage(p => Math.max(1, p - 1))}
-                      disabled={failurePage === 1}
-                      className="h-8 w-8 p-0 rounded-full"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: Math.min(5, totalFailurePages) }, (_, i) => {
-                        let pageNum;
-                        if (totalFailurePages <= 5) {
-                          pageNum = i + 1;
-                        } else if (failurePage <= 3) {
-                          pageNum = i + 1;
-                        } else if (failurePage >= totalFailurePages - 2) {
-                          pageNum = totalFailurePages - 4 + i;
-                        } else {
-                          pageNum = failurePage - 2 + i;
-                        }
-
-                        return (
-                          <Button
-                            key={i}
-                            variant={pageNum === failurePage ? "default" : "ghost"}
-                            size="sm"
-                            onClick={() => setFailurePage(pageNum)}
-                            className={cn(
-                              "h-8 w-8 p-0 rounded-full transition-all",
-                              pageNum === failurePage
-                                ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-lg scale-110"
-                                : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            )}
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setFailurePage(p => Math.min(totalFailurePages, p + 1))}
-                      disabled={failurePage === totalFailurePages}
-                      className="h-8 w-8 p-0 rounded-full"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </CollapsibleContent>
-          </GlowingCard>
-        </Collapsible>
-
-        {/* Error Patterns List */}
-        <Collapsible open={isErrorPatternsExpanded}>
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden" glowColor="orange">
-            <CollapsibleTrigger asChild>
-              <CardHeader className="cursor-pointer hover:bg-white/5 dark:hover:bg-white/5 transition-colors border-b border-white/10 dark:border-white/5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-400 to-yellow-500 flex items-center justify-center shadow-lg shadow-orange-500/20">
-                      <Bug className="h-5 w-5 text-white" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-xl font-bold text-slate-800 dark:text-slate-200">Error Patterns</CardTitle>
-                      <CardDescription className="text-slate-600 dark:text-slate-400">
-                        Common error patterns grouped by similarity
-                      </CardDescription>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {totalClusterPages > 1 && isErrorPatternsExpanded && (
-                      <div className="text-sm font-medium text-slate-500 dark:text-slate-400 bg-white/10 dark:bg-black/10 px-3 py-1 rounded-full">
-                        Page {clusterPage} of {totalClusterPages}
-                      </div>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsErrorPatternsExpanded(!isErrorPatternsExpanded);
-                      }}
-                      className="p-1 hover:bg-white/10 dark:hover:bg-white/10 rounded-full"
-                    >
-                      <ChevronDown className={`h-5 w-5 transition-transform duration-300 ${isErrorPatternsExpanded ? '' : '-rotate-90'}`} />
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <CardContent className="p-6">
-                <div className="space-y-4">
-                  {paginatedClusters.map((cluster, index) => {
-                    const globalIndex = (clusterPage - 1) * clustersPerPage + index;
-                    const isExpanded = expandedClusters.has(globalIndex);
-
-                    return (
-                      <Collapsible key={globalIndex} open={isExpanded}>
-                        <CollapsibleTrigger asChild>
-                          <div
-                            className="group cursor-pointer border border-white/40 dark:border-white/10 rounded-xl bg-white/40 dark:bg-black/40 hover:bg-white/60 dark:hover:bg-white/5 transition-all duration-300 shadow-sm hover:shadow-md"
-                            onClick={() => toggleCluster(globalIndex)}
-                          >
-                            <div className="flex items-center justify-between p-4">
-                              <div className="flex items-center gap-4 flex-1 min-w-0">
-                                <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center flex-shrink-0">
-                                  <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-sm text-slate-800 dark:text-slate-200 truncate group-hover:text-primary transition-colors">
-                                    {cluster.errorType}
-                                  </div>
-                                  <div className="flex items-center gap-3 mt-1">
-                                    <Badge variant="secondary" className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                                      {cluster.count} tests affected
-                                    </Badge>
-                                    <span className="text-xs text-slate-500 dark:text-slate-500">
-                                      {failureStats.total > 0 ? ((cluster.count / failureStats.total) * 100).toFixed(1) : '0'}% of total failures
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                              <div className={`p-1 rounded-full bg-white/20 dark:bg-white/5 transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-white/30 dark:bg-white/10' : ''}`}>
-                                <ChevronDown className="h-4 w-4 text-slate-500" />
-                              </div>
-                            </div>
-                          </div>
-                        </CollapsibleTrigger>
-
-                        <CollapsibleContent>
-                          <div className="px-4 pb-4">
-                            <div className="bg-slate-50/50 dark:bg-black/20 border-x border-b border-white/20 dark:border-white/5 rounded-b-xl p-4 space-y-3 backdrop-blur-sm -mt-1 pt-6">
-                              <h4 className="font-medium text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">Affected Tests</h4>
-                              <div className="grid gap-2">
-                                {cluster.tests.slice(0, 10).map((test, testIndex) => (
-                                  <div key={testIndex} className="flex items-center justify-between p-2 bg-white/60 dark:bg-white/5 rounded-lg border border-white/20 dark:border-white/5 hover:bg-white/80 dark:hover:bg-white/10 transition-colors">
-                                    <div className="flex-1 min-w-0 mr-4">
-                                      <div className="text-sm font-medium text-slate-700 dark:text-slate-300 truncate">{test.name}</div>
-                                      <div className="text-xs text-slate-500 dark:text-slate-500 flex items-center gap-2">
-                                        <span>{Math.round((test.duration || 0) / 1000)}s</span>
-                                        {test.retryCount && test.retryCount > 0 && (
-                                          <>
-                                            <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
-                                            <span>{test.retryCount} retries</span>
-                                          </>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <Badge variant="outline" className={cn(
-                                      "text-xs border-opacity-50",
-                                      test.status === 'failed' ? "text-red-600 border-red-200 bg-red-50/50" : "text-orange-600 border-orange-200 bg-orange-50/50"
-                                    )}>
-                                      {test.status}
-                                    </Badge>
-                                  </div>
-                                ))}
-                              </div>
-                              {cluster.tests.length > 10 && (
-                                <div className="text-xs text-center py-2">
-                                  <span className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-3 py-1 rounded-full">
-                                    + {cluster.tests.length - 10} more tests
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </CollapsibleContent>
-                      </Collapsible>
-                    );
-                  })}
-                </div>
-
-                {/* Pagination Controls */}
+                {/* Pagination for Clusters */}
                 {totalClusterPages > 1 && (
-                  <div className="flex items-center justify-center gap-2 mt-6 pt-6 border-t border-white/10 dark:border-white/5">
+                  <div className="flex justify-center mt-6 gap-2">
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setClusterPage(p => Math.max(1, p - 1))}
                       disabled={clusterPage === 1}
-                      className="h-8 w-8 p-0 rounded-full"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </Button>
-
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: Math.min(5, totalClusterPages) }, (_, i) => {
-                        let pageNum;
-                        if (totalClusterPages <= 5) {
-                          pageNum = i + 1;
-                        } else if (clusterPage <= 3) {
-                          pageNum = i + 1;
-                        } else if (clusterPage >= totalClusterPages - 2) {
-                          pageNum = totalClusterPages - 4 + i;
-                        } else {
-                          pageNum = clusterPage - 2 + i;
-                        }
-
-                        return (
-                          <Button
-                            key={i}
-                            variant={pageNum === clusterPage ? "default" : "ghost"}
-                            size="sm"
-                            onClick={() => setClusterPage(pageNum)}
-                            className={cn(
-                              "h-8 w-8 p-0 rounded-full transition-all",
-                              pageNum === clusterPage
-                                ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-lg scale-110"
-                                : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            )}
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
+                    <div className="flex items-center gap-1 text-sm font-medium">
+                      Page {clusterPage} of {totalClusterPages}
                     </div>
-
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setClusterPage(p => Math.min(totalClusterPages, p + 1))}
                       disabled={clusterPage === totalClusterPages}
-                      className="h-8 w-8 p-0 rounded-full"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
                 )}
-              </CardContent>
-            </CollapsibleContent>
-          </GlowingCard>
-        </Collapsible>
+              </CollapsibleContent>
+            </Collapsible>
+
+            {/* Top Failing Tests */}
+            <Collapsible open={isTopFailuresExpanded} onOpenChange={setIsTopFailuresExpanded}>
+              <CollapsibleTrigger asChild>
+                <div className="flex items-center justify-between cursor-pointer group mb-4">
+                  <div className="flex items-center gap-2">
+                    <div className="p-2 bg-red-500/10 rounded-lg group-hover:bg-red-500/20 transition-colors">
+                      <Bug className="h-5 w-5 text-red-600 dark:text-red-400" />
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-bold bg-gradient-to-r from-red-600 to-rose-600 bg-clip-text text-transparent">
+                        Frequent Failures
+                      </h2>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        Tests failing most frequently
+                      </p>
+                    </div>
+                  </div>
+                  <Button variant="ghost" size="icon" className="group-hover:bg-slate-100 dark:group-hover:bg-slate-800 transition-colors">
+                    <ChevronDown className={cn("h-5 w-5 transition-transform duration-300", isTopFailuresExpanded ? "rotate-180" : "")} />
+                  </Button>
+                </div>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="space-y-4">
+                  {paginatedFailures.map((item, index) => (
+                    <GlowingCard
+                      key={index}
+                      className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl overflow-hidden group hover:scale-[1.01] transition-all duration-300"
+                    >
+                      <div className="p-4 flex items-center justify-between gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <Badge className="bg-red-500 hover:bg-red-600 border-0">
+                              {item.count} Failures
+                            </Badge>
+                            <span className="text-xs text-slate-500 font-mono">{item.test.uid}</span>
+                          </div>
+                          <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {item.test.name}
+                          </div>
+                          <div className="text-sm text-slate-500 truncate mt-1">
+                            {item.test.suiteName}
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-2">
+                          {/* Add extra actions here if needed */}
+                        </div>
+                      </div>
+                    </GlowingCard>
+                  ))}
+                </div>
+
+                {/* Pagination for Failures */}
+                {totalFailurePages > 1 && (
+                  <div className="flex justify-center mt-6 gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFailurePage(p => Math.max(1, p - 1))}
+                      disabled={failurePage === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <div className="flex items-center gap-1 text-sm font-medium">
+                      Page {failurePage} of {totalFailurePages}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFailurePage(p => Math.min(totalFailurePages, p + 1))}
+                      disabled={failurePage === totalFailurePages}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          </TabsContent>
+
+          <TabsContent value="patterns">
+            <FailureClusters tests={filteredTests} />
+          </TabsContent>
+
+          <TabsContent value="environment">
+            <EnvironmentMatrix tests={filteredTests} />
+          </TabsContent>
+
+          <TabsContent value="performance">
+            <PerformanceMonitor tests={filteredTests} />
+          </TabsContent>
+        </Tabs>
+
       </div>
     </div>
   );

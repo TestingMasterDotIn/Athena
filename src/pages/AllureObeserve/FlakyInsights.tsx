@@ -3,11 +3,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
+
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertTriangle, TrendingUp, RotateCcw, Target, Tag, Activity, Zap, Calendar, Clock, FileText, Bug, CheckCircle, XCircle, Info, ExternalLink } from "lucide-react";
+import { AlertTriangle, TrendingUp, RotateCcw, Target, Tag, Activity, Zap, Calendar, Clock, FileText, Bug, CheckCircle, XCircle, Info, ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
 import { useData, useTestData } from "@/context/DataContext";
 import { TestBehavior, FlakyTest } from "@/types/behaviors";
 import ShinyText from "@/components/ShinyText";
@@ -15,21 +15,42 @@ import { GlowingCard, PulsingDot, TypewriterText, ParticleField } from "@/compon
 import FlakinessTrendChart from "@/components/charts/FlakinessTrendChart";
 import FailurePatternChart from "@/components/charts/FailurePatternChart";
 
+import { ObservabilityFilterBar } from "./components/ObservabilityFilterBar";
+
 export default function FlakyInsights() {
   const { testData, loading } = useTestData();
-  const { projectFilter } = useData();
-  const [showKnownFlaky, setShowKnownFlaky] = useState(false);
-  const [knownFlakyTests, setKnownFlakyTests] = useState<Set<string>>(new Set());
+  const { projectFilter, dateRange, selectedCategories } = useData();
+  // const [showKnownFlaky, setShowKnownFlaky] = useState(false); // Removed
+  // const [knownFlakyTests, setKnownFlakyTests] = useState<Set<string>>(new Set()); // Removed
   const [selectedTest, setSelectedTest] = useState<FlakyTest | null>(null);
   const [selectedTestDetails, setSelectedTestDetails] = useState<TestBehavior[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 5;
 
   const flakyAnalysis = useMemo(() => {
     if (!testData?.tests) return { flakyTests: [], overallScore: 0, heatmapData: [], testGroups: new Map() };
 
     // Apply project filter
+    // Apply filters
     let testsToAnalyze = testData.tests;
+
     if (projectFilter !== 'all') {
-      testsToAnalyze = testsToAnalyze.filter(test => test.packageName === projectFilter);
+      testsToAnalyze = testsToAnalyze.filter(test => test.packageName === projectFilter || test.project === projectFilter);
+    }
+
+    if (selectedCategories.length > 0) {
+      testsToAnalyze = testsToAnalyze.filter(test => test.category && selectedCategories.includes(test.category));
+    }
+
+    if (dateRange.start || dateRange.end) {
+      testsToAnalyze = testsToAnalyze.filter(test => {
+        if (!test.time?.start) return false;
+        const testDate = new Date(test.time.start);
+        if (isNaN(testDate.getTime())) return false;
+        if (dateRange.start && testDate < dateRange.start) return false;
+        if (dateRange.end && testDate > dateRange.end) return false;
+        return true;
+      });
     }
 
     // Identify potentially flaky tests based on retries and status patterns
@@ -90,23 +111,12 @@ export default function FlakyInsights() {
     }));
 
     return { flakyTests, overallScore, heatmapData, testGroups };
-  }, [testData?.tests, projectFilter]);
+  }, [testData?.tests, projectFilter, dateRange, selectedCategories]);
 
   const handleTestClick = (test: FlakyTest) => {
     setSelectedTest(test);
     const testExecutions = flakyAnalysis.testGroups.get(String(test.testName || '')) || [];
     setSelectedTestDetails(testExecutions);
-  };
-
-  const toggleKnownFlaky = (testName: string) => {
-    const testNameStr = String(testName || '');
-    const newKnownFlaky = new Set(knownFlakyTests);
-    if (newKnownFlaky.has(testNameStr)) {
-      newKnownFlaky.delete(testNameStr);
-    } else {
-      newKnownFlaky.add(testNameStr);
-    }
-    setKnownFlakyTests(newKnownFlaky);
   };
 
   if (loading) {
@@ -123,9 +133,7 @@ export default function FlakyInsights() {
     );
   }
 
-  const filteredFlakyTests = showKnownFlaky ?
-    flakyAnalysis.flakyTests.filter(test => knownFlakyTests.has(String(test.testName || ''))) :
-    flakyAnalysis.flakyTests;
+
 
   // Aggregate all flaky test executions for the FailurePatternChart
   const allFlakyExecutions = useMemo(() => {
@@ -136,6 +144,12 @@ export default function FlakyInsights() {
     <div className="min-h-screen px-6 pb-6 pt-2 bg-gray-50 dark:bg-gray-900">
 
       <div className="max-w-7xl mx-auto space-y-4 relative z-10">
+
+        {/* Filter Bar */}
+        <div className="flex justify-end mb-4 bg-white/50 dark:bg-slate-900/50 p-2 rounded-xl backdrop-blur-sm border border-white/20 dark:border-white/5">
+          <ObservabilityFilterBar />
+        </div>
+
         {/* Particle Field Background */}
         {/* <ParticleField particleCount={20} className="opacity-40" /> */}
 
@@ -191,28 +205,11 @@ export default function FlakyInsights() {
             </GlowingCard>
           </div> */}
 
-        {/* Controls Section */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
 
-          <div className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700/30">
-            <div className="flex items-center space-x-3">
-              <Switch
-                id="show-known-flaky"
-                checked={showKnownFlaky}
-                onCheckedChange={setShowKnownFlaky}
-                className="data-[state=checked]:bg-gradient-to-r data-[state=checked]:from-yellow-500 data-[state=checked]:to-orange-500"
-              />
-              <label htmlFor="show-known-flaky" className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                Show only known flaky tests
-              </label>
-            </div>
-          </div>
-
-        </div>
 
         {/* Flaky Overview with iOS glassmorphism cards */}
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden group hover:scale-105 transition-all duration-500">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-semibold text-slate-700 dark:text-slate-300">Flaky Tests</CardTitle>
@@ -251,25 +248,7 @@ export default function FlakyInsights() {
             </CardContent>
           </GlowingCard>
 
-          <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden group hover:scale-105 transition-all duration-500">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-sm font-semibold text-slate-700 dark:text-slate-300">Known Flaky</CardTitle>
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center">
-                <Tag className="h-5 w-5 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-blue-700 bg-clip-text text-transparent">
-                {knownFlakyTests.size}
-              </div>
-              <div className="flex items-center gap-2">
-                <PulsingDot size="sm" />
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Marked as known issues
-                </p>
-              </div>
-            </CardContent>
-          </GlowingCard>
+
 
           <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden group hover:scale-105 transition-all duration-500">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
@@ -336,328 +315,339 @@ export default function FlakyInsights() {
 
         <GlowingCard className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-3xl overflow-hidden">
           <CardHeader className="border-b border-white/20 dark:border-white/10 pb-6">
-            <CardTitle className="flex items-center gap-3 text-xl font-bold text-slate-800 dark:text-slate-200">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center">
-                <AlertTriangle className="h-4 w-4 text-white" />
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-3 text-xl font-bold text-slate-800 dark:text-slate-200">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center">
+                    <AlertTriangle className="h-4 w-4 text-white" />
+                  </div>
+                  Flaky Test Analysis
+                </CardTitle>
+                <CardDescription className="text-slate-600 dark:text-slate-400 text-base mt-1">
+                  Tests with inconsistent results and retry patterns
+                </CardDescription>
               </div>
-              Flaky Test Analysis
-            </CardTitle>
-            <CardDescription className="text-slate-600 dark:text-slate-400 text-base">
-              Tests with inconsistent results and retry patterns
-            </CardDescription>
+              <div className="text-sm text-slate-500 font-mono">
+                Showing {Math.min((currentPage - 1) * itemsPerPage + 1, flakyAnalysis.flakyTests.length)} - {Math.min(currentPage * itemsPerPage, flakyAnalysis.flakyTests.length)} of {flakyAnalysis.flakyTests.length}
+              </div>
+            </div>
           </CardHeader>
-          <CardContent className="p-6">
-            <div className="space-y-4">
-              {filteredFlakyTests.slice(0, 20).map((test, index) => (
-
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <div
-                      className="backdrop-blur-xl bg-white/30 dark:bg-black/30 border border-white/40 dark:border-white/20 rounded-2xl p-5 hover:bg-white/40 dark:hover:bg-black/40 transition-all duration-300 group cursor-pointer hover:scale-[1.02]"
-                      onClick={() => handleTestClick(test)}
-                    >
-                      <div className="flex items-center justify-between mb-4">
-                        <div className="flex-1">
-                          <div className="font-semibold text-slate-800 dark:text-slate-200 text-sm group-hover:text-yellow-600 transition-colors flex items-center gap-2">
-                            {String(test.testName || '')}
-                            <ExternalLink className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                          </div>
-                          <div className="flex items-center gap-4 mt-2 text-xs text-slate-600 dark:text-slate-400">
-                            <span className="flex items-center gap-1">
-                              <div className="w-2 h-2 rounded-full bg-green-500"></div>
-                              Pass: {test.passCount}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <div className="w-2 h-2 rounded-full bg-red-500"></div>
-                              Fail: {test.failCount}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                              Last run: {test.lastExecution.toLocaleDateString()}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-4">
-                          <div className="text-right">
-                            <div className="text-lg font-bold bg-gradient-to-r from-yellow-600 to-orange-600 bg-clip-text text-transparent">
-                              {(test.flakinessScore * 100).toFixed(1)}%
-                            </div>
-                            <div className="text-xs text-slate-600 dark:text-slate-400">flaky score</div>
-                          </div>
-
-                          <Button
-                            variant={knownFlakyTests.has(test.testName) ? "default" : "outline"}
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleKnownFlaky(String(test.testName || ''));
-                            }}
-                            className={`rounded-xl ${knownFlakyTests.has(String(test.testName || ''))
-                              ? "bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white border-0"
-                              : "bg-white/20 dark:bg-black/20 border-white/30 dark:border-white/20 hover:bg-white/30 dark:hover:bg-black/30"
-                              }`}
-                          >
-                            <Tag className="h-3 w-3 mr-1" />
-                            {knownFlakyTests.has(String(test.testName || '')) ? "Known" : "Mark"}
-                          </Button>
-                        </div>
+          <CardContent className="p-0">
+            <div className="divide-y divide-white/10 dark:divide-white/5">
+              {flakyAnalysis.flakyTests.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((test, index) => (
+                <div key={test.testName || index} className="p-4 hover:bg-white/5 dark:hover:bg-white/5 transition-colors">
+                  <div className="flex items-center justify-between gap-4">
+                    {/* Test Info */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 truncate" title={test.testName}>
+                          {test.testName}
+                        </span>
                       </div>
-
-                      <div className="grid grid-cols-3 gap-4">
-                        <div className="text-center backdrop-blur-xl bg-white/20 dark:bg-black/20 rounded-xl p-3">
-                          <div className="text-green-600 font-semibold text-lg">{test.passCount}</div>
-                          <div className="text-xs text-slate-600 dark:text-slate-400 mb-2">Passed</div>
-                          <Progress
-                            value={(test.passCount / (test.passCount + test.failCount)) * 100}
-                            className="h-2 bg-white/30 [&>div]:bg-gradient-to-r [&>div]:from-green-400 [&>div]:to-green-500"
-                          />
-                        </div>
-
-                        <div className="text-center backdrop-blur-xl bg-white/20 dark:bg-black/20 rounded-xl p-3">
-                          <div className="text-red-600 font-semibold text-lg">{test.failCount}</div>
-                          <div className="text-xs text-slate-600 dark:text-slate-400 mb-2">Failed</div>
-                          <Progress
-                            value={(test.failCount / (test.passCount + test.failCount)) * 100}
-                            className="h-2 bg-white/30 [&>div]:bg-gradient-to-r [&>div]:from-red-400 [&>div]:to-red-500"
-                          />
-                        </div>
-
-                        <div className="text-center backdrop-blur-xl bg-white/20 dark:bg-black/20 rounded-xl p-3">
-                          <div className="text-yellow-600 font-semibold text-lg">
-                            {(test.flakinessScore * 100).toFixed(0)}%
-                          </div>
-                          <div className="text-xs text-slate-600 dark:text-slate-400 mb-2">Flakiness</div>
-                          <Progress
-                            value={test.flakinessScore * 100}
-                            className="h-2 bg-white/30 [&>div]:bg-gradient-to-r [&>div]:from-yellow-400 [&>div]:to-orange-500"
-                          />
-                        </div>
+                      <div className="flex items-center gap-4 text-xs text-slate-500">
+                        <span className="flex items-center gap-1.5">
+                          <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                          Pass: {test.passCount}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <div className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                          Fail: {test.failCount}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <Clock className="w-3 h-3" />
+                          Last: {test.lastExecution.toLocaleDateString()}
+                        </span>
                       </div>
                     </div>
-                  </DialogTrigger>
 
-                  <DialogContent className="max-w-4xl max-h-[80vh] backdrop-blur-xl bg-white/95 dark:bg-black/95 border border-white/30 dark:border-white/10">
-                    <DialogHeader>
-                      <DialogTitle className="flex items-center gap-3 text-xl">
-                        <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center">
-                          <Bug className="h-4 w-4 text-white" />
+                    {/* Stats & Action */}
+                    <div className="flex items-center gap-6">
+                      {/* Flakiness Score */}
+                      <div className="text-right">
+                        <div className="text-lg font-bold bg-gradient-to-r from-yellow-600 to-orange-600 bg-clip-text text-transparent">
+                          {(test.flakinessScore * 100).toFixed(0)}%
                         </div>
-                        Flaky Test Details
-                      </DialogTitle>
-                      <DialogDescription className="text-base">
-                        Comprehensive analysis of test execution patterns and failure details
-                      </DialogDescription>
-                    </DialogHeader>
+                        <div className="text-[10px] text-slate-500 uppercase tracking-wider">Flakiness</div>
+                      </div>
 
-                    {selectedTest && (
-                      <ScrollArea className="max-h-[60vh] pr-4">
-                        <div className="space-y-6">
-                          {/* Test Overview */}
-                          <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
-                            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                              <Info className="h-5 w-5 text-blue-500" />
-                              Test Overview
-                            </h3>
-                            <div className="grid grid-cols-2 gap-4">
-                              <div>
-                                <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Test Name</div>
-                                <div className="font-medium text-slate-800 dark:text-slate-200 break-all">{String(selectedTest.testName || '')}</div>
+                      {/* View Button */}
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 rounded-lg bg-white/50 dark:bg-slate-900/50 hover:bg-white/80 dark:hover:bg-slate-800/80"
+                            onClick={() => handleTestClick(test)}
+                          >
+                            View Details
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent className="max-w-4xl max-h-[80vh] backdrop-blur-xl bg-white/95 dark:bg-black/95 border border-white/30 dark:border-white/10">
+                          <DialogHeader>
+                            <DialogTitle className="flex items-center gap-3 text-xl">
+                              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center">
+                                <Bug className="h-4 w-4 text-white" />
                               </div>
-                              <div>
-                                <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Flakiness Score</div>
-                                <div className="font-bold text-lg bg-gradient-to-r from-yellow-600 to-orange-600 bg-clip-text text-transparent">
-                                  {(selectedTest.flakinessScore * 100).toFixed(1)}%
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Total Executions</div>
-                                <div className="font-medium text-slate-800 dark:text-slate-200">
-                                  {selectedTestDetails.length}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Last Execution</div>
-                                <div className="font-medium text-slate-800 dark:text-slate-200">
-                                  {selectedTest.lastExecution.toLocaleString()}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
+                              Flaky Test Details
+                            </DialogTitle>
+                            <DialogDescription className="text-base">
+                              Comprehensive analysis of test execution patterns and failure details
+                            </DialogDescription>
+                          </DialogHeader>
 
-                          {/* Execution History */}
-                          <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
-                            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                              <Calendar className="h-5 w-5 text-purple-500" />
-                              Execution History ({selectedTestDetails.length} runs)
-                            </h3>
-                            <div className="space-y-3 max-h-64 overflow-y-auto">
-                              {selectedTestDetails
-                                .sort((a, b) => b.time.stop - a.time.stop)
-                                .map((execution, index) => (
-                                  <div key={index} className="flex items-center justify-between p-3 backdrop-blur-xl bg-white/30 dark:bg-black/30 rounded-xl">
-                                    <div className="flex items-center gap-3">
-                                      {execution.status === 'passed' ? (
-                                        <CheckCircle className="h-4 w-4 text-green-500" />
-                                      ) : (
-                                        <XCircle className="h-4 w-4 text-red-500" />
-                                      )}
-                                      <div>
-                                        <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                                          {new Date(execution.time.stop).toLocaleString()}
+                          {selectedTest && (
+                            <ScrollArea className="max-h-[60vh] pr-4">
+                              <div className="space-y-6">
+                                {/* Test Overview */}
+                                <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
+                                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                                    <Info className="h-5 w-5 text-blue-500" />
+                                    Test Overview
+                                  </h3>
+                                  <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                      <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Test Name</div>
+                                      <div className="font-medium text-slate-800 dark:text-slate-200 break-all">{String(selectedTest.testName || '')}</div>
+                                    </div>
+                                    <div>
+                                      <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Flakiness Score</div>
+                                      <div className="font-bold text-lg bg-gradient-to-r from-yellow-600 to-orange-600 bg-clip-text text-transparent">
+                                        {(selectedTest.flakinessScore * 100).toFixed(1)}%
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Total Executions</div>
+                                      <div className="font-medium text-slate-800 dark:text-slate-200">
+                                        {selectedTestDetails.length}
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Last Execution</div>
+                                      <div className="font-medium text-slate-800 dark:text-slate-200">
+                                        {selectedTest.lastExecution.toLocaleString()}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Execution History */}
+                                <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
+                                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                                    <Calendar className="h-5 w-5 text-purple-500" />
+                                    Execution History ({selectedTestDetails.length} runs)
+                                  </h3>
+                                  <div className="space-y-3 max-h-64 overflow-y-auto">
+                                    {selectedTestDetails
+                                      .sort((a, b) => b.time.stop - a.time.stop)
+                                      .map((execution, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 backdrop-blur-xl bg-white/30 dark:bg-black/30 rounded-xl">
+                                          <div className="flex items-center gap-3">
+                                            {execution.status === 'passed' ? (
+                                              <CheckCircle className="h-4 w-4 text-green-500" />
+                                            ) : (
+                                              <XCircle className="h-4 w-4 text-red-500" />
+                                            )}
+                                            <div>
+                                              <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                                                {new Date(execution.time.stop).toLocaleString()}
+                                              </div>
+                                              <div className="text-xs text-slate-600 dark:text-slate-400">
+                                                Duration: {((execution.time.stop - execution.time.start) / 1000).toFixed(2)}s
+                                                {execution.retryCount && execution.retryCount > 0 && (
+                                                  <span className="ml-2 text-orange-500">
+                                                    • {execution.retryCount} retries
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <Badge
+                                            variant="outline"
+                                            className={`${execution.status === 'passed'
+                                              ? 'bg-green-500/20 text-green-600 border-green-300/30'
+                                              : execution.status === 'failed'
+                                                ? 'bg-red-500/20 text-red-600 border-red-300/30'
+                                                : 'bg-orange-500/20 text-orange-600 border-orange-300/30'
+                                              }`}
+                                          >
+                                            {String(execution.status || '')}
+                                          </Badge>
                                         </div>
+                                      ))}
+                                  </div>
+                                </div>
+
+                                {/* Failure Analysis */}
+                                {selectedTestDetails.some(t => t.status !== 'passed') && (
+                                  <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
+                                    <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                                      <AlertTriangle className="h-5 w-5 text-red-500" />
+                                      Failure Analysis
+                                    </h3>
+                                    <div className="space-y-4">
+                                      {selectedTestDetails
+                                        .filter(t => t.status !== 'passed')
+                                        .slice(0, 3)
+                                        .map((failure, index) => (
+                                          <div key={index} className="p-4 backdrop-blur-xl bg-gradient-to-r from-red-500/10 to-orange-500/10 border border-red-300/30 rounded-xl">
+                                            <div className="flex items-start justify-between mb-2">
+                                              <div className="flex items-center gap-2">
+                                                <XCircle className="h-4 w-4 text-red-500 mt-0.5" />
+                                                <div>
+                                                  <div className="font-medium text-sm text-slate-800 dark:text-slate-200">
+                                                    {new Date(failure.time.stop).toLocaleString()}
+                                                  </div>
+                                                  <div className="text-xs text-slate-600 dark:text-slate-400">
+                                                    {String(failure.statusDetails || 'No error details available')}
+                                                  </div>
+                                                </div>
+                                              </div>
+                                              <Badge variant="outline" className="bg-red-500/20 text-red-600 border-red-300/30 text-xs">
+                                                {String(failure.status || '')}
+                                              </Badge>
+                                            </div>
+                                            {failure.statusDetails?.message && (
+                                              <div className="mt-2 p-2 bg-white/20 dark:bg-black/20 rounded-lg">
+                                                <div className="text-xs text-slate-700 dark:text-slate-300 font-mono">
+                                                  {String(failure.statusDetails.message).length > 200
+                                                    ? `${String(failure.statusDetails.message).substring(0, 200)}...`
+                                                    : String(failure.statusDetails.message)
+                                                  }
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Test Metadata */}
+                                <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
+                                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                                    <FileText className="h-5 w-5 text-blue-500" />
+                                    Test Metadata
+                                  </h3>
+                                  <div className="grid grid-cols-2 gap-4">
+                                    {selectedTestDetails.length > 0 && (
+                                      <>
+                                        <div>
+                                          <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Test Suite</div>
+                                          <div className="font-medium text-slate-800 dark:text-slate-200">
+                                            {String(selectedTestDetails[0].fullName || '').split('.').slice(0, -1).join('.') || 'Unknown'}
+                                          </div>
+                                        </div>
+                                        <div>
+                                          <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Labels</div>
+                                          <div className="flex flex-wrap gap-1">
+                                            {selectedTestDetails[0].parameters?.map((label, index) => (
+                                              <Badge key={index} variant="outline" className="text-xs bg-blue-500/20 text-blue-600 border-blue-300/30">
+                                                {String(label.name || '')}: {String(label.value || '')}
+                                              </Badge>
+                                            )) || <span className="text-sm text-slate-500">None</span>}
+                                          </div>
+                                        </div>
+                                        <div>
+                                          <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Average Duration</div>
+                                          <div className="font-medium text-slate-800 dark:text-slate-200">
+                                            {(selectedTestDetails.reduce((sum, t) => sum + (t.time.stop - t.time.start), 0) / selectedTestDetails.length / 1000).toFixed(2)}s
+                                          </div>
+                                        </div>
+                                        <div>
+                                          <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Total Retries</div>
+                                          <div className="font-medium text-slate-800 dark:text-slate-200">
+                                            {selectedTestDetails.reduce((sum, t) => sum + (t.retryCount || 0), 0)}
+                                          </div>
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Recommendations */}
+                                <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
+                                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                                    <Target className="h-5 w-5 text-green-500" />
+                                    Recommendations
+                                  </h3>
+                                  <div className="space-y-3">
+                                    {selectedTest.flakinessScore > 0.5 && (
+                                      <div className="p-3 bg-gradient-to-r from-red-500/20 to-orange-500/20 border border-red-300/30 rounded-xl">
+                                        <div className="font-medium text-sm text-red-700 dark:text-red-400 mb-1">High Priority Fix</div>
                                         <div className="text-xs text-slate-600 dark:text-slate-400">
-                                          Duration: {((execution.time.stop - execution.time.start) / 1000).toFixed(2)}s
-                                          {execution.retryCount && execution.retryCount > 0 && (
-                                            <span className="ml-2 text-orange-500">
-                                              • {execution.retryCount} retries
-                                            </span>
-                                          )}
+                                          This test has a high flakiness score. Consider reviewing the test logic and adding more stable waits.
                                         </div>
                                       </div>
+                                    )}
+                                    {selectedTestDetails.some(t => (t.retryCount || 0) > 2) && (
+                                      <div className="p-3 bg-gradient-to-r from-yellow-500/20 to-orange-500/20 border border-yellow-300/30 rounded-xl">
+                                        <div className="font-medium text-sm text-yellow-700 dark:text-yellow-400 mb-1">Retry Pattern Issue</div>
+                                        <div className="text-xs text-slate-600 dark:text-slate-400">
+                                          Multiple retries detected. Consider improving test stability instead of relying on retries.
+                                        </div>
+                                      </div>
+                                    )}
+                                    <div className="p-3 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 border border-blue-300/30 rounded-xl">
+                                      <div className="font-medium text-sm text-blue-700 dark:text-blue-400 mb-1">General Improvement</div>
+                                      <div className="text-xs text-slate-600 dark:text-slate-400">
+                                        Review test environment dependencies, timing issues, and element selectors for better stability.
+                                      </div>
                                     </div>
-                                    <Badge
-                                      variant="outline"
-                                      className={`${execution.status === 'passed'
-                                        ? 'bg-green-500/20 text-green-600 border-green-300/30'
-                                        : execution.status === 'failed'
-                                          ? 'bg-red-500/20 text-red-600 border-red-300/30'
-                                          : 'bg-orange-500/20 text-orange-600 border-orange-300/30'
-                                        }`}
-                                    >
-                                      {String(execution.status || '')}
-                                    </Badge>
                                   </div>
-                                ))}
-                            </div>
-                          </div>
-
-                          {/* Failure Analysis */}
-                          {selectedTestDetails.some(t => t.status !== 'passed') && (
-                            <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
-                              <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                                <AlertTriangle className="h-5 w-5 text-red-500" />
-                                Failure Analysis
-                              </h3>
-                              <div className="space-y-4">
-                                {selectedTestDetails
-                                  .filter(t => t.status !== 'passed')
-                                  .slice(0, 3)
-                                  .map((failure, index) => (
-                                    <div key={index} className="p-4 backdrop-blur-xl bg-gradient-to-r from-red-500/10 to-orange-500/10 border border-red-300/30 rounded-xl">
-                                      <div className="flex items-start justify-between mb-2">
-                                        <div className="flex items-center gap-2">
-                                          <XCircle className="h-4 w-4 text-red-500 mt-0.5" />
-                                          <div>
-                                            <div className="font-medium text-sm text-slate-800 dark:text-slate-200">
-                                              {new Date(failure.time.stop).toLocaleString()}
-                                            </div>
-                                            <div className="text-xs text-slate-600 dark:text-slate-400">
-                                              {String(failure.statusDetails || 'No error details available')}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <Badge variant="outline" className="bg-red-500/20 text-red-600 border-red-300/30 text-xs">
-                                          {String(failure.status || '')}
-                                        </Badge>
-                                      </div>
-                                      {failure.statusDetails?.message && (
-                                        <div className="mt-2 p-2 bg-white/20 dark:bg-black/20 rounded-lg">
-                                          <div className="text-xs text-slate-700 dark:text-slate-300 font-mono">
-                                            {String(failure.statusDetails.message).length > 200
-                                              ? `${String(failure.statusDetails.message).substring(0, 200)}...`
-                                              : String(failure.statusDetails.message)
-                                            }
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
+                                </div>
                               </div>
-                            </div>
+                            </ScrollArea>
                           )}
-
-                          {/* Test Metadata */}
-                          <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
-                            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                              <FileText className="h-5 w-5 text-blue-500" />
-                              Test Metadata
-                            </h3>
-                            <div className="grid grid-cols-2 gap-4">
-                              {selectedTestDetails.length > 0 && (
-                                <>
-                                  <div>
-                                    <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Test Suite</div>
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">
-                                      {String(selectedTestDetails[0].fullName || '').split('.').slice(0, -1).join('.') || 'Unknown'}
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Labels</div>
-                                    <div className="flex flex-wrap gap-1">
-                                      {selectedTestDetails[0].parameters?.map((label, index) => (
-                                        <Badge key={index} variant="outline" className="text-xs bg-blue-500/20 text-blue-600 border-blue-300/30">
-                                          {String(label.name || '')}: {String(label.value || '')}
-                                        </Badge>
-                                      )) || <span className="text-sm text-slate-500">None</span>}
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Average Duration</div>
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">
-                                      {(selectedTestDetails.reduce((sum, t) => sum + (t.time.stop - t.time.start), 0) / selectedTestDetails.length / 1000).toFixed(2)}s
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <div className="text-sm text-slate-600 dark:text-slate-400 mb-1">Total Retries</div>
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">
-                                      {selectedTestDetails.reduce((sum, t) => sum + (t.retryCount || 0), 0)}
-                                    </div>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Recommendations */}
-                          <div className="backdrop-blur-xl bg-white/20 dark:bg-black/20 border border-white/30 dark:border-white/10 rounded-2xl p-6">
-                            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                              <Target className="h-5 w-5 text-green-500" />
-                              Recommendations
-                            </h3>
-                            <div className="space-y-3">
-                              {selectedTest.flakinessScore > 0.5 && (
-                                <div className="p-3 bg-gradient-to-r from-red-500/20 to-orange-500/20 border border-red-300/30 rounded-xl">
-                                  <div className="font-medium text-sm text-red-700 dark:text-red-400 mb-1">High Priority Fix</div>
-                                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                                    This test has a high flakiness score. Consider reviewing the test logic and adding more stable waits.
-                                  </div>
-                                </div>
-                              )}
-                              {selectedTestDetails.some(t => (t.retryCount || 0) > 2) && (
-                                <div className="p-3 bg-gradient-to-r from-yellow-500/20 to-orange-500/20 border border-yellow-300/30 rounded-xl">
-                                  <div className="font-medium text-sm text-yellow-700 dark:text-yellow-400 mb-1">Retry Pattern Issue</div>
-                                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                                    Multiple retries detected. Consider improving test stability instead of relying on retries.
-                                  </div>
-                                </div>
-                              )}
-                              <div className="p-3 bg-gradient-to-r from-blue-500/20 to-cyan-500/20 border border-blue-300/30 rounded-xl">
-                                <div className="font-medium text-sm text-blue-700 dark:text-blue-400 mb-1">General Improvement</div>
-                                <div className="text-xs text-slate-600 dark:text-slate-400">
-                                  Review test environment dependencies, timing issues, and element selectors for better stability.
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </ScrollArea>
-                    )}
-                  </DialogContent>
-                </Dialog>
-
+                        </DialogContent>
+                      </Dialog>
+                    </div>
+                  </div>
+                </div>
               ))}
             </div>
+
+            {/* Pagination Controls */}
+            {flakyAnalysis.flakyTests.length > itemsPerPage && (
+              <div className="p-4 border-t border-white/10 dark:border-white/5 flex items-center justify-between">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  className="text-slate-600 dark:text-slate-400"
+                >
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  Previous
+                </Button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.ceil(flakyAnalysis.flakyTests.length / itemsPerPage) }, (_, i) => i + 1)
+                    .filter(p => p === 1 || p === Math.ceil(flakyAnalysis.flakyTests.length / itemsPerPage) || Math.abs(p - currentPage) <= 1)
+                    .map((page, i, arr) => (
+                      <div key={page} className="flex items-center">
+                        {i > 0 && arr[i - 1] !== page - 1 && <span className="text-slate-400 mx-1">...</span>}
+                        <Button
+                          variant={page === currentPage ? "secondary" : "ghost"}
+                          size="sm"
+                          onClick={() => setCurrentPage(page)}
+                          className={`w-8 h-8 p-0 ${page === currentPage ? "bg-white/20 dark:bg-white/20 font-bold" : "text-slate-600 dark:text-slate-400"}`}
+                        >
+                          {page}
+                        </Button>
+                      </div>
+                    ))}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={currentPage === Math.ceil(flakyAnalysis.flakyTests.length / itemsPerPage)}
+                  onClick={() => setCurrentPage(p => Math.min(Math.ceil(flakyAnalysis.flakyTests.length / itemsPerPage), p + 1))}
+                  className="text-slate-600 dark:text-slate-400"
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+              </div>
+            )}
           </CardContent>
         </GlowingCard>
 

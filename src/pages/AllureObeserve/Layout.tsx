@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { 
-  Home, 
-  BarChart3, 
-  AlertTriangle, 
-  Clock, 
-  History, 
-  Search, 
-  
+import {
+  Home,
+  BarChart3,
+  AlertTriangle,
+  Clock,
+  History,
+  Search,
+
   Zap,
   ArrowLeft,
   RefreshCw,
@@ -17,7 +17,7 @@ import {
   Brain
 } from 'lucide-react';
 import { useData } from '@/context/DataContext';
-import { allureObserveService } from '@/services/allureObserveService';
+import { pwHistoryService } from '@/services/pwHistoryService';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
 
 const Layout: React.FC = () => {
@@ -29,15 +29,15 @@ const Layout: React.FC = () => {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     setIsLoading(true);
-    
+
     try {
-      const allureData = await allureObserveService.refreshAllureData();
+      const allureData = await pwHistoryService.refreshAllureData();
       if (allureData) {
         setTestData(allureData);
-        console.log('Allure data refreshed successfully:', allureData);
+        console.log('Data refreshed successfully:', allureData);
       }
     } catch (error) {
-      console.error('Error refreshing Allure data:', error);
+      console.error('Error refreshing data:', error);
       // You could add a toast notification here for user feedback
     } finally {
       setIsRefreshing(false);
@@ -80,51 +80,51 @@ const Layout: React.FC = () => {
     <div className="min-h-screen bg-background">
       {/* Scrolling Navigation with Refresh button */}
       <ScrollingNavigation actions={refreshButton} />
-      
+
       {/* Content with padding for fixed navigation */}
       <div className="pt-20">
-      
-      {/* Secondary Header */}
-      <header className="border-b bg-card/50 backdrop-blur">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="h-6 w-px bg-border" />
-            </div>
-            <div className="flex items-center gap-2">
-              {/* Refresh button moved to ScrollingNavigation */}
-            </div>
-          </div>
-        </div>
-        
-        {/* Top Navigation Bar */}
-        <div className="border-t bg-muted/30">
-          <div className="container mx-auto px-4">
-            <nav className="flex items-center gap-1 overflow-x-auto py-2">
-              {navigationItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Button
-                    key={item.path}
-                    variant={isActivePath(item.path) ? "default" : "ghost"}
-                    size="sm"
-                    className="flex items-center gap-2 whitespace-nowrap"
-                    onClick={() => navigate(item.path)}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </Button>
-                );
-              })}
-            </nav>
-          </div>
-        </div>
-      </header>
 
-      {/* Main Content - Full Width */}
-      <div className="container mx-auto px-4 py-6">
-        <Outlet />
-      </div>
+        {/* Secondary Header */}
+        <header className="border-b bg-card/50 backdrop-blur">
+          <div className="container mx-auto px-4 py-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <div className="h-6 w-px bg-border" />
+              </div>
+              <div className="flex items-center gap-2">
+                {/* Refresh button moved to ScrollingNavigation */}
+              </div>
+            </div>
+          </div>
+
+          {/* Top Navigation Bar */}
+          <div className="border-t bg-muted/30">
+            <div className="container mx-auto px-4">
+              <nav className="flex items-center gap-1 overflow-x-auto py-2">
+                {navigationItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Button
+                      key={item.path}
+                      variant={isActivePath(item.path) ? "default" : "ghost"}
+                      size="sm"
+                      className="flex items-center gap-2 whitespace-nowrap"
+                      onClick={() => navigate(item.path)}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {item.label}
+                    </Button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content - Full Width */}
+        <div className="container mx-auto px-4 py-6">
+          <Outlet />
+        </div>
       </div> {/* Close the pt-20 padding div */}
     </div>
   );

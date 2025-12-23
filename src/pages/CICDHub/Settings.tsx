@@ -30,7 +30,7 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
-import { githubService } from '@/services/githubService';
+import { githubService } from '@/services/cicd/githubService';
 import { GitHubSettings } from '@/types/cicd';
 import { cicdService } from '@/services/cicd/service';
 import { CICDProviderType as CICDProvider, Repository } from '@/services/cicd/providers/base';
@@ -286,10 +286,10 @@ const Settings = () => {
           </div>
           <div className="flex items-center gap-4">
             <div className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium border ${testResult?.success
-                ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/20 dark:text-teal-400 dark:border-teal-800'
-                : testResult
-                  ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800'
-                  : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+              ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/20 dark:text-teal-400 dark:border-teal-800'
+              : testResult
+                ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800'
+                : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
               }`}>
               <Activity className="h-4 w-4" />
               {testResult?.success ? 'System Operational' : testResult ? 'Attention Required' : 'Status Unknown'}
@@ -325,8 +325,8 @@ const Settings = () => {
                     <div
                       onClick={() => setCicdProvider('github')}
                       className={`cursor-pointer border rounded-md p-3 flex flex-col items-center justify-center gap-2 transition-all ${cicdProvider === 'github'
-                          ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/10 ring-1 ring-teal-500'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                        ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/10 ring-1 ring-teal-500'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                     >
                       <div className="font-semibold text-sm">GitHub</div>
@@ -334,8 +334,8 @@ const Settings = () => {
                     <div
                       onClick={() => setCicdProvider('azure-devops')}
                       className={`cursor-pointer border rounded-md p-3 flex flex-col items-center justify-center gap-2 transition-all ${cicdProvider === 'azure-devops'
-                          ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/10 ring-1 ring-teal-500'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                        ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/10 ring-1 ring-teal-500'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                         }`}
                     >
                       <div className="font-semibold text-sm">Azure DevOps</div>
@@ -403,8 +403,8 @@ const Settings = () => {
 
                 {testResult && (
                   <div className={`text-xs p-3 rounded border ${testResult.success
-                      ? 'bg-teal-50 border-teal-200 text-teal-800 dark:bg-teal-900/20 dark:border-teal-800 dark:text-teal-300'
-                      : 'bg-red-50 border-red-200 text-red-800 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'
+                    ? 'bg-teal-50 border-teal-200 text-teal-800 dark:bg-teal-900/20 dark:border-teal-800 dark:text-teal-300'
+                    : 'bg-red-50 border-red-200 text-red-800 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'
                     }`}>
                     <div className="font-semibold mb-1 flex items-center gap-1">
                       {testResult.success ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}

@@ -1,13 +1,7 @@
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Calendar } from "@/components/ui/calendar";
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { CalendarIcon, TrendingUp, TrendingDown, AlertTriangle, CheckCircle, Activity, Gauge, Target, Clock, Eye, Zap, Users, Layers } from "lucide-react";
-import { useState } from "react";
-import { format } from "date-fns";
-import { cn } from "@/lib/utils";
+import { TrendingUp, TrendingDown, AlertTriangle, CheckCircle, Activity, Gauge, Target, Clock, Zap, Layers } from "lucide-react";
 import { useData, useTestData } from "@/context/DataContext";
 import TestStatusChart from "@/components/charts/TestStatusChart";
 import TestTimeSeriesChart from "@/components/charts/TestTimeSeriesChart";
@@ -16,18 +10,15 @@ import TestSuiteGrowthChart from "@/components/charts/TestSuiteGrowthChart";
 import TopSlowestTestsChart from "@/components/charts/TopSlowestTestsChart";
 import RetryDistributionChart from "@/components/charts/RetryDistributionChart";
 import FailureAnalysisChart from "@/components/charts/FailureAnalysisChart";
-import ShinyText from "@/components/ShinyText";
-import { GlowingCard, PulsingDot, TypewriterText, ParticleField } from "@/components/ReactBitsAnimations";
-import type { DateRange } from "react-day-picker";
+import { GlowingCard, PulsingDot } from "@/components/ReactBitsAnimations";
+
+import { ObservabilityFilterBar } from "./components/ObservabilityFilterBar";
+import { QualityRadarWidget } from "@/components/dashboard/QualityRadarWidget";
 
 export default function Dashboard() {
   const { testData, loading } = useTestData();
-  const { projectFilter } = useData();
-  const [dateRange, setDateRange] = useState<DateRange | undefined>();
-
-  const handleDateRangeSelect = (range: DateRange | undefined) => {
-    setDateRange(range);
-  };
+  const { projectFilter, dateRange, selectedCategories } = useData();
+  // Removed local dateRange state and handler
 
   if (loading) {
     return (
@@ -38,11 +29,59 @@ export default function Dashboard() {
   }
 
   // Apply project filter to tests
-  const filteredTestData = testData?.tests ?
-    (projectFilter !== 'all'
-      ? testData.tests.filter(t => t.packageName === projectFilter)
-      : testData.tests
-    ) : [];
+  // Apply filters to tests
+  const filteredTestData = testData?.tests ? testData.tests.filter(t => {
+    // Project filter
+    if (projectFilter !== 'all' && t.packageName !== projectFilter && t.project !== projectFilter) return false;
+
+    // Category filter
+    if (selectedCategories.length > 0 && (!t.category || !selectedCategories.includes(t.category))) return false;
+
+    // Date filter
+    if (dateRange.start || dateRange.end) {
+      if (!t.time?.start) return false;
+      const testDate = new Date(t.time.start);
+      if (isNaN(testDate.getTime())) return false;
+      if (dateRange.start && testDate < dateRange.start) return false;
+      if (dateRange.end && testDate > dateRange.end) return false;
+    }
+
+    return true;
+  }) : [];
+
+  // Calculate flaky tests
+  const flakyCount = (() => {
+    if (!filteredTestData.length) return 0;
+
+    const testGroups = new Map<string, any[]>();
+    filteredTestData.forEach(test => {
+      const key = String(test.name || '');
+      if (!testGroups.has(key)) {
+        testGroups.set(key, []);
+      }
+      testGroups.get(key)!.push(test);
+    });
+
+    let count = 0;
+    testGroups.forEach((executions) => {
+      const passCount = executions.filter(t => t.status === 'passed').length;
+      const failCount = executions.filter(t => t.status === 'failed' || t.status === 'broken').length;
+      const totalRetries = executions.reduce((sum, t) => sum + (t.retryCount || 0), 0);
+
+      let flakinessScore = 0;
+      if (passCount > 0 && failCount > 0) {
+        flakinessScore = Math.min(passCount, failCount) / (passCount + failCount);
+      }
+      if (totalRetries > 0) {
+        flakinessScore = Math.max(flakinessScore, totalRetries / executions.length);
+      }
+
+      if (flakinessScore > 0.1 || totalRetries > 0) {
+        count++;
+      }
+    });
+    return count;
+  })();
 
   const stats = filteredTestData.length > 0 ? {
     total: filteredTestData.length,
@@ -50,7 +89,7 @@ export default function Dashboard() {
     failed: filteredTestData.filter(t => t.status === 'failed').length,
     broken: filteredTestData.filter(t => t.status === 'broken').length,
     skipped: filteredTestData.filter(t => t.status === 'skipped').length,
-    flaky: testData.flakyTests || 0, // Keep this from global data
+    flaky: flakyCount,
     avgDuration: filteredTestData.length > 0 ?
       filteredTestData.reduce((sum, t) => sum + (t.duration || 0), 0) / filteredTestData.length : 0,
     passRate: (() => {
@@ -66,6 +105,12 @@ export default function Dashboard() {
     <div className="min-h-screen px-6 pb-6 pt-2 bg-gray-50 dark:bg-gray-900">
 
       <div className="max-w-7xl mx-auto space-y-4 relative z-10">
+
+        {/* Filter Bar */}
+        <div className="flex justify-end mb-4 bg-white/50 dark:bg-slate-900/50 p-2 rounded-xl backdrop-blur-sm border border-white/20 dark:border-white/5">
+          <ObservabilityFilterBar />
+        </div>
+
         {/* Particle Field Background */}
         {/* <ParticleField particleCount={15} className="opacity-30" /> */}
 
@@ -122,49 +167,14 @@ export default function Dashboard() {
           </div> */}
 
         {/* Header with Date Filter */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
-          <div className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/80 rounded-2xl p-4 shadow-lg border border-white/20 dark:border-gray-700/30">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    "w-[280px] justify-start text-left font-normal backdrop-blur-xl bg-white/60 dark:bg-slate-800/60 border-white/30 dark:border-gray-600/30",
-                    !dateRange && "text-muted-foreground"
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {dateRange?.from ? (
-                    dateRange.to ? (
-                      <>
-                        {format(dateRange.from, "LLL dd, y")} -{" "}
-                        {format(dateRange.to, "LLL dd, y")}
-                      </>
-                    ) : (
-                      format(dateRange.from, "LLL dd, y")
-                    )
-                  ) : (
-                    <span>Pick a date range</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border border-white/30 dark:border-gray-700/30">
-                <Calendar
-                  initialFocus
-                  mode="range"
-                  defaultMonth={dateRange?.from}
-                  selected={dateRange}
-                  onSelect={handleDateRangeSelect}
-                  numberOfMonths={2}
-                  className="pointer-events-auto"
-                />
-              </PopoverContent>
-            </Popover>
-          </div>
-        </div>
+
+
+
 
         {/* Enhanced Key Metrics Cards with iOS styling */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
+
+          <QualityRadarWidget tests={filteredTestData || []} />
 
           <GlowingCard className="bg-white dark:bg-gray-800 border border-blue-200/30 dark:border-blue-800/30" glowColor="blue">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -175,14 +185,12 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{stats.total}</div>
-              <p className="text-xs text-blue-600/70 dark:text-blue-400/70 flex items-center gap-1 mt-1">
+              <div className="text-xs text-blue-600/70 dark:text-blue-400/70 flex items-center gap-1 mt-1">
                 <PulsingDot color="blue" size="sm" />
                 All test cases executed
-              </p>
+              </div>
             </CardContent>
           </GlowingCard>
-
-
 
           <GlowingCard className="bg-white dark:bg-gray-800 border border-green-200/30 dark:border-green-800/30" glowColor="emerald">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -193,14 +201,12 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold text-green-700 dark:text-green-300">{stats.passRate}%</div>
-              <p className="text-xs text-green-600/70 dark:text-green-400/70 flex items-center gap-1 mt-1">
+              <div className="text-xs text-green-600/70 dark:text-green-400/70 flex items-center gap-1 mt-1">
                 <PulsingDot color="emerald" size="sm" />
                 {stats.passed} passed of {stats.total}
-              </p>
+              </div>
             </CardContent>
           </GlowingCard>
-
-
 
           <GlowingCard className="bg-white dark:bg-gray-800 border border-red-200/30 dark:border-red-800/30" glowColor="red">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -211,14 +217,12 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold text-red-700 dark:text-red-300">{stats.failed + stats.broken}</div>
-              <p className="text-xs text-red-600/70 dark:text-red-400/70 flex items-center gap-1 mt-1">
+              <div className="text-xs text-red-600/70 dark:text-red-400/70 flex items-center gap-1 mt-1">
                 <PulsingDot color="red" size="sm" />
                 {stats.failed} failed, {stats.broken} broken
-              </p>
+              </div>
             </CardContent>
           </GlowingCard>
-
-
 
           <GlowingCard className="bg-white dark:bg-gray-800 border border-yellow-200/30 dark:border-orange-800/30" glowColor="orange">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -229,10 +233,10 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">{stats.flaky}</div>
-              <p className="text-xs text-orange-600/70 dark:text-orange-400/70 flex items-center gap-1 mt-1">
+              <div className="text-xs text-orange-600/70 dark:text-orange-400/70 flex items-center gap-1 mt-1">
                 <PulsingDot color="orange" size="sm" />
                 Tests with inconsistent results
-              </p>
+              </div>
             </CardContent>
           </GlowingCard>
 
