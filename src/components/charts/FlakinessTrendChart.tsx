@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
     AreaChart,
     Area,
@@ -14,17 +14,16 @@ interface FlakinessTrendChartProps {
 }
 
 const FlakinessTrendChart: React.FC<FlakinessTrendChartProps> = ({ data }) => {
-    // Mock data if none provided, to ensure the chart looks good for the demo
-    const chartData = useMemo(() => {
-        if (data && data.length > 0) return data;
+    // Only use real data — never fall back to mock data
+    const chartData = data ?? [];
 
-        // Generate last 7 days mock data
-        const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        return days.map((day, i) => ({
-            date: day,
-            score: Math.max(0, 0.1 + Math.sin(i) * 0.05 + Math.random() * 0.1) // Random score between 0.05 and 0.25
-        }));
-    }, [data]);
+    if (chartData.length === 0) {
+        return (
+            <div className="h-[300px] w-full flex items-center justify-center text-slate-400 dark:text-slate-500 text-sm">
+                No flakiness data for the selected filters
+            </div>
+        );
+    }
 
     const CustomTooltip = ({ active, payload, label }: any) => {
         if (active && payload && payload.length) {

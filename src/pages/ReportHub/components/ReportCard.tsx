@@ -3,10 +3,7 @@ import { motion } from 'framer-motion';
 import {
     Clock,
     CheckCircle,
-    XCircle,
-    PlayCircle,
-    Calendar,
-    ArrowRight,
+    XCircle, ArrowRight,
     Activity,
     Box,
     CheckSquare,
@@ -25,6 +22,7 @@ interface Report {
     status: 'passed' | 'failed' | 'warning';
     tests: { total: number; passed: number; failed: number; skipped: number };
     duration: string;
+    relativePath?: string;
 }
 
 interface ReportCardProps {
@@ -62,7 +60,9 @@ export const ReportCard: React.FC<ReportCardProps> = ({ report, onClick, index =
     const handleCheckboxClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (onToggleSelect && !isDisabled) {
-            onToggleSelect(report.name);
+            if (onToggleSelect && !isDisabled) {
+                onToggleSelect(report.relativePath || report.name);
+            }
         }
     };
 
@@ -118,7 +118,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({ report, onClick, index =
                                 </Badge>
                                 <span className="text-xs text-muted-foreground flex items-center">
                                     <Clock className="w-3 h-3 mr-1" />
-                                    {format(new Date(report.date), 'MMM dd')}
+                                    {!isNaN(new Date(report.date).getTime()) ? format(new Date(report.date), 'MMM dd') : 'Unknown Date'}
                                 </span>
                             </div>
                             <h3 className="font-semibold text-lg text-gray-900 dark:text-gray-100 line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">

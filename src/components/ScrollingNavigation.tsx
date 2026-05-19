@@ -18,7 +18,7 @@ const ScrollingNavigation: React.FC<ScrollingNavigationProps> = ({ className = '
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
       const scrollThreshold = 50;
-      
+
       // Clear any existing timeout
       if (scrollTimeout.current) {
         clearTimeout(scrollTimeout.current);
@@ -30,7 +30,7 @@ const ScrollingNavigation: React.FC<ScrollingNavigationProps> = ({ className = '
 
       // Update scroll state
       setIsScrolled(currentScrollY > scrollThreshold);
-      
+
       // Show/hide navigation based on scroll direction
       if (scrollingUp && currentScrollY > scrollThreshold) {
         setIsVisible(true);
@@ -55,7 +55,7 @@ const ScrollingNavigation: React.FC<ScrollingNavigationProps> = ({ className = '
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
-    
+
     // Initial call to set state
     handleScroll();
 
@@ -77,49 +77,53 @@ const ScrollingNavigation: React.FC<ScrollingNavigationProps> = ({ className = '
     >
       <div
         className={`
-          transition-all duration-500 ease-out backdrop-blur-xl border-b
-          ${isScrolled 
-            ? 'bg-white/80 dark:bg-slate-950/80 border-gray-200/50 dark:border-gray-800/50 shadow-lg' 
+          transition-all duration-500 ease-out backdrop-blur-xl backdrop-saturate-150 border-b
+          ${isScrolled
+            ? 'bg-white/70 dark:bg-black/70 border-zinc-200/50 dark:border-white/5 shadow-sm'
             : 'bg-transparent border-transparent'
           }
         `}
       >
-        <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
+        <div className="container mx-auto px-4 sm:px-6 max-w-[1400px]">
           <div
             className={`
               flex items-center justify-center relative transition-all duration-500 ease-out
-              ${isScrolled 
-                ? 'py-2 sm:py-3' 
-                : 'py-3 sm:py-4 lg:py-6'
+              ${isScrolled
+                ? 'py-2'
+                : 'py-4'
               }
             `}
           >
-            {/* Theme Toggle - Positioned absolutely on the right */}
+            {/* Theme Toggle - Minimalist */}
             <div
               className={`
-                absolute right-0 sm:right-2 lg:right-4 transition-all duration-500 ease-out backdrop-blur-xl rounded-2xl border shadow-lg
-                ${isScrolled 
-                  ? 'bg-white/60 dark:bg-slate-900/60 border-white/20 dark:border-gray-700/30 p-2 scale-90' 
-                  : 'bg-white/80 dark:bg-slate-900/80 border-white/20 dark:border-gray-700/30 p-2 scale-100'
+                absolute right-0 sm:right-2 lg:right-4 transition-all duration-500 ease-out
+                ${isScrolled
+                  ? 'scale-90 opacity-80 hover:opacity-100'
+                  : 'scale-100'
                 }
               `}
             >
-              <ThemeToggle />
+              <div className="bg-zinc-100/50 dark:bg-zinc-800/50 backdrop-blur-md rounded-full border border-black/5 dark:border-white/10 p-1.5 shadow-sm hover:shadow transition-all">
+                <ThemeToggle />
+              </div>
             </div>
 
             {/* Navigation Tabs - Centered */}
             <div
               className={`
-                transition-all duration-500 ease-out
-                ${isScrolled 
-                  ? 'scale-90 opacity-90' 
-                  : 'scale-100 opacity-100'
+                transition-all duration-500 ease-out flex items-center
+                ${isScrolled
+                  ? 'scale-95'
+                  : 'scale-100'
                 }
               `}
             >
-              <NavigationTabs 
+              <NavigationTabs
                 variant={isScrolled ? "compact" : "pills"}
               />
+              {/* Global Header Actions Portal Target */}
+              <div id="global-header-actions" className="ml-4"></div>
             </div>
 
             {/* Action buttons (if any) - Positioned after navigation */}
@@ -131,12 +135,12 @@ const ScrollingNavigation: React.FC<ScrollingNavigationProps> = ({ className = '
           </div>
         </div>
 
-        {/* Enhanced scroll indicator */}
+        {/* Ultra-thin loading/progress indicator style line when scrolled */}
         {isScrolled && (
           <div
             className={`
-              absolute bottom-0 left-0 h-0.5 bg-gradient-to-r from-blue-500 via-purple-500 to-emerald-500 transition-all duration-500
-              ${isScrollingUp ? 'w-full opacity-100' : 'w-0 opacity-50'}
+              absolute bottom-0 left-0 h-[1px] bg-gradient-to-r from-transparent via-violet-500/50 to-transparent transition-all duration-500
+              ${isScrollingUp ? 'w-full opacity-100' : 'w-0 opacity-0'}
             `}
           />
         )}

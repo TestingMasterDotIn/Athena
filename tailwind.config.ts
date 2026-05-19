@@ -19,6 +19,13 @@ export default {
 		},
 		extend: {
 			colors: {
+				Playwright: {
+					red: '#e53535',
+					'red-light': '#F04F50',
+					'red-dark': '#b61212',
+					orange: '#FF6A00',
+					'orange-light': '#FF8533',
+				},
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',
 				ring: 'hsl(var(--ring))',

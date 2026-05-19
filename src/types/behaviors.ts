@@ -16,11 +16,19 @@ export interface TestBehavior {
   duration: number;
   parameters?: TestParameter[];
   uid?: string;
+  testId?: string; // Original Playwright test.id from test-results.json
   historyId?: string;
   fullName?: string;
   statusDetails?: {
     message?: string;
     trace?: string;
+    codeframe?: string;
+    steps?: Array<{
+      title: string;
+      snippet?: string;
+      duration?: number;
+      error?: any;
+    }>;
   };
   // Additional fields for enhanced observability
   retryCount?: number;
@@ -28,12 +36,40 @@ export interface TestBehavior {
   retryAttempts?: Array<{
     status: string;
     time: TestTime;
+    attachments?: Array<{
+      name: string;
+      contentType: string;
+      path: string;
+    }>;
   }>;
   tags?: string[];
   packageName?: string;
   suiteName?: string;
   threadId?: string;
   runId?: string;
+  project?: string;
+  category?: string;
+  folderName?: string;
+  occurrenceCount?: number;
+  attachments?: Array<{
+    name: string;
+    contentType: string;
+    path: string;
+  }>;
+  annotations?: Array<{
+    type: string;
+    description?: string;
+    location?: {
+      file: string;
+      line: number;
+      column: number;
+    };
+  }>;
+  location?: {
+    file: string;
+    line: number;
+    column: number;
+  };
 }
 
 export interface CategoryChild {
@@ -119,6 +155,7 @@ export interface ParsedTestData {
     earliest: Date;
     latest: Date;
   };
+  metadata?: any;
   categories?: CategoriesData;
   packages?: PackagesData;
   suites?: SuitesData;
@@ -167,6 +204,8 @@ export interface FlakyTest {
   failCount: number;
   flakinessScore: number;
   lastExecution: Date;
+  totalRetries: number;
+  totalExecutions: number;
 }
 
 export interface Flakiness {
@@ -213,4 +252,5 @@ export interface TestData extends ParsedTestData {
   retryAnalysis?: RetryAnalysis;
   performanceMetrics?: PerformanceMetrics;
   reportDates?: string[]; // Array of dates (YYYY-MM-DD) that have report data
+  metadata?: any;
 }

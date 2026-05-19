@@ -1,5 +1,5 @@
 # 🎨 CI/CD Hub Styling Guide
-## Athena Platform - CI/CD Hub Design System
+## Playwright Clarity - CI/CD Hub Design System
 
 > **Version**: 1.0.0  
 > **Last Updated**: August 5, 2025  

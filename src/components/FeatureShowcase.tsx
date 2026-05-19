@@ -4,20 +4,25 @@ import {
   FileText,
   Activity,
   Bot,
-  GitBranch,
+  FlaskConical,
   ChevronRight,
   BarChart2,
   CheckCircle,
   XCircle,
   Clock,
-  Loader2
+  Loader2,
+  GitPullRequest,
+  GitMerge,
+  Kanban,
+  LayoutDashboard
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { GlowingCard, PulsingDot, ParticleField } from '@/components/ReactBitsAnimations';
 import ShinyText from '@/components/ShinyText';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
-// Define the feature types based on Athena Hubs
-type FeatureId = 'reporthub' | 'observability' | 'aihub' | 'cicd';
+// Define the feature types based on Clarity Hubs
+type FeatureId = 'reporthub' | 'observability' | 'aihub' | 'qtest' | 'cicd';
 
 interface Feature {
   id: FeatureId;
@@ -26,7 +31,7 @@ interface Feature {
   description: string;
   windowContent: React.ReactNode;
   activeTab: string;
-  glowColor: "blue" | "green" | "purple" | "red" | "orange" | "pink" | "cyan";
+  glowColor: "blue" | "green" | "purple" | "red" | "orange" | "cyan" | "cyan" | "violet";
 }
 
 interface Report {
@@ -43,31 +48,52 @@ const FeatureShowcase = () => {
   const [activeFeature, setActiveFeature] = useState<FeatureId>('reporthub');
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
+
+  // Auto-switch logic
+  useEffect(() => {
+    if (isPaused) return;
+
+    const enableCicdHub = import.meta.env.VITE_ENABLE_CICD_HUB !== 'false';
+    const enableAiHub = import.meta.env.VITE_ENABLE_AI_HUB !== 'false';
+    const activeFeatures: FeatureId[] = ['reporthub', 'observability'];
+    if (enableCicdHub) activeFeatures.push('cicd');
+    if (enableAiHub) activeFeatures.push('aihub');
+
+    const interval = setInterval(() => {
+      setActiveFeature((current) => {
+        const currentIndex = activeFeatures.indexOf(current);
+        // If current isn't in activeFeatures (e.g. they clicked qtest manually), just go to the first
+        if (currentIndex === -1) return activeFeatures[0];
+        const nextIndex = (currentIndex + 1) % activeFeatures.length;
+        return activeFeatures[nextIndex];
+      });
+    }, 1700);
+
+    return () => clearInterval(interval);
+  }, [isPaused]);
 
   useEffect(() => {
     const fetchReports = async () => {
       try {
-        const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-        const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data.reports && Array.isArray(data.reports)) {
-            const mappedReports = data.reports.map((r: any) => ({
-              project: r.projectName || 'Unknown Project',
-              name: r.folderName || 'Unknown Report',
-              date: r.date || new Date().toISOString(),
-              runIndex: r.runIndex || 0,
-              status: r.summary.failed > 0 ? 'failed' : r.summary.broken > 0 ? 'warning' : 'passed',
-              tests: {
-                total: r.summary.total,
-                passed: r.summary.passed,
-                failed: r.summary.failed,
-                skipped: r.summary.skipped
-              },
-              duration: formatDuration(r.summary.duration)
-            })).slice(0, 5);
-            setReports(mappedReports);
-          }
+        const reportsList = await pwHistoryService.getReportsList();
+
+        if (reportsList && Array.isArray(reportsList)) {
+          const mappedReports = reportsList.map((r) => ({
+            project: r.projectName || 'Unknown Project',
+            name: r.folderName || 'Unknown Report',
+            date: r.date || new Date().toISOString(),
+            runIndex: r.runIndex || 0,
+            status: (r.summary.failed > 0) ? 'failed' : (r.summary.broken > 0 ? 'warning' : 'passed'),
+            tests: {
+              total: r.summary.total,
+              passed: r.summary.passed,
+              failed: r.summary.failed,
+              skipped: r.summary.skipped
+            },
+            duration: formatDuration(r.summary.duration)
+          })).slice(0, 5);
+          setReports(mappedReports as Report[]);
         }
       } catch (error) {
         console.error("Failed to fetch reports:", error);
@@ -206,7 +232,7 @@ const FeatureShowcase = () => {
       <div className="mt-4 relative">
         <input
           type="text"
-          placeholder="Ask Athena..."
+          placeholder="Ask Clarity..."
           className="w-full bg-white dark:bg-slate-800/50 border border-gray-200 dark:border-slate-700 rounded-full px-4 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:border-emerald-500/50 shadow-sm"
           disabled
         />
@@ -217,25 +243,25 @@ const FeatureShowcase = () => {
     </div>
   );
 
-  // Mock content for CI/CD Hub
-  const CICDHubContent = () => (
+  // Mock content for QTest Hub
+  const QTestHubContent = () => (
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
-          <GitBranch className="w-5 h-5 text-cyan-600 dark:text-cyan-500" />
-          <span className="text-gray-900 dark:text-white font-medium">main-branch-deploy</span>
+          <FlaskConical className="w-5 h-5 text-cyan-600 dark:text-cyan-500" />
+          <span className="text-gray-900 dark:text-white font-medium">Test Management</span>
         </div>
-        <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-xs rounded">#1245</span>
+        <span className="px-2 py-0.5 bg-cyan-100 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-xs rounded">QTest</span>
       </div>
 
       <div className="space-y-4 relative">
         <div className="absolute left-3.5 top-2 bottom-2 w-0.5 bg-gray-200 dark:bg-slate-800"></div>
 
         {[
-          { name: 'Build', status: 'success', time: '2m 10s' },
-          { name: 'Unit Tests', status: 'success', time: '1m 45s' },
-          { name: 'E2E Tests', status: 'running', time: 'Running...' },
-          { name: 'Deploy', status: 'pending', time: '-' },
+          { name: 'Projects', status: 'success', time: '3 active' },
+          { name: 'Test Cases', status: 'success', time: '1,245 cases' },
+          { name: 'Executions', status: 'running', time: 'In progress' },
+          { name: 'Defects', status: 'pending', time: '12 open' },
         ].map((stage, i) => (
           <div key={i} className="flex items-center gap-4 relative z-10">
             <div className={cn("w-8 h-8 rounded-full flex items-center justify-center border-2",
@@ -258,7 +284,46 @@ const FeatureShowcase = () => {
     </div>
   );
 
-  const features: Feature[] = [
+  // Mock content for CICD Hub
+  const CICDHubContent = () => (
+    <div className="p-6 space-y-5">
+      <div className="flex items-center gap-5 border-b border-gray-200 dark:border-gray-800 pb-0">
+        <div className="text-sm font-medium text-blue-600 dark:text-blue-400 border-b-2 border-blue-500 pb-3 -mb-[2px] flex items-center gap-2 px-1">
+          <GitPullRequest className="w-4 h-4" /> Pull Requests
+        </div>
+        <div className="text-sm font-medium text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 pb-3 -mb-[2px] flex items-center gap-2 px-1">
+          <Bot className="w-4 h-4" /> Active Agents
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {[
+          { title: 'fix: resolve flaky checkout test', author: 'copilot', status: 'Open', id: '42' },
+          { title: 'feat: add payment gateway retry logic', author: 'dev-team', status: 'Merged', id: '41' },
+          { title: 'chore: update playwright dependencies', author: 'dependabot', status: 'Open', id: '40' },
+        ].map((pr, i) => (
+          <div key={i} className="flex items-center justify-between p-3 bg-white/50 dark:bg-slate-800/50 rounded-lg border border-gray-200 dark:border-slate-700/50 hover:border-blue-500/30 transition-colors">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 ${pr.status === 'Merged' ? 'text-purple-500' : 'text-green-500'}`}>
+                {pr.status === 'Merged' ? <GitMerge className="w-4 h-4" /> : <GitPullRequest className="w-4 h-4" />}
+              </div>
+              <div>
+                <div className="text-sm font-medium text-gray-900 dark:text-slate-200">{pr.title}</div>
+                <div className="text-xs text-gray-500 dark:text-slate-400">#{pr.id} opened by {pr.author}</div>
+              </div>
+            </div>
+            <span className={`text-[10px] font-medium uppercase tracking-wider px-2 py-1 rounded-full ${pr.status === 'Merged' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'}`}>{pr.status}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const testMgmtTool = import.meta.env.VITE_TEST_MANAGEMENT_TOOL || 'jira';
+  const enableCicdHub = import.meta.env.VITE_ENABLE_CICD_HUB !== 'false';
+  const enableAiHub = import.meta.env.VITE_ENABLE_AI_HUB !== 'false';
+
+  const baseFeatures: Feature[] = [
     {
       id: 'reporthub',
       label: 'Report Hub',
@@ -276,17 +341,43 @@ const FeatureShowcase = () => {
       windowContent: <ObservabilityContent />,
       activeTab: 'Metrics',
       glowColor: 'purple'
-    },
-    {
-      id: 'cicd',
-      label: 'CI/CD Hub',
-      icon: GitBranch,
-      description: 'Pipeline monitoring & integration',
-      windowContent: <CICDHubContent />,
-      activeTab: 'Pipelines',
+    }
+  ];
+
+  if (testMgmtTool === 'qtest') {
+    baseFeatures.push({
+      id: 'qtest',
+      label: 'QTest Hub',
+      icon: FlaskConical,
+      description: 'Test management & traceability',
+      windowContent: <QTestHubContent />,
+      activeTab: 'Projects',
       glowColor: 'cyan'
-    },
-    {
+    });
+  } else if (testMgmtTool === 'azhub') {
+    baseFeatures.push({
+      id: 'qtest', // keep same ID for rotation tracking consistency since it swaps
+      label: 'AzureDevops Hub',
+      icon: LayoutDashboard, 
+      description: 'AzureDevops test management',
+      windowContent: <div className="p-6 text-center text-gray-500 mt-10">Azure DevOps Integration Configured</div>,
+      activeTab: 'Search',
+      glowColor: 'blue'
+    });
+  } else {
+    baseFeatures.push({
+      id: 'qtest',
+      label: 'Jira Hub',
+      icon: FlaskConical, // Kept for consistency
+      description: 'Jira test management',
+      windowContent: <div className="p-6 text-center text-gray-500 mt-10">Jira Integration Configured</div>, // Mock for Jira
+      activeTab: 'Search',
+      glowColor: 'cyan'
+    });
+  }
+
+  if (enableAiHub) {
+    baseFeatures.push({
       id: 'aihub',
       label: 'AI Hub',
       icon: Bot,
@@ -294,8 +385,22 @@ const FeatureShowcase = () => {
       windowContent: <AIHubContent />,
       activeTab: 'Assistant',
       glowColor: 'green'
-    }
-  ];
+    });
+  }
+
+  if (enableCicdHub) {
+    baseFeatures.push({
+      id: 'cicd',
+      label: 'CICD Hub',
+      icon: GitPullRequest,
+      description: 'AI-driven PRs & Agent Tracking',
+      windowContent: <CICDHubContent />,
+      activeTab: 'CICD',
+      glowColor: 'orange'
+    });
+  }
+  
+  const features = baseFeatures;
 
   const currentFeature = features.find(f => f.id === activeFeature) || features[0];
 
@@ -326,6 +431,12 @@ const FeatureShowcase = () => {
         border: 'border-cyan-500/30',
         activeText: 'text-cyan-600 dark:text-cyan-400'
       };
+      case 'orange': return {
+        text: 'text-orange-600 dark:text-orange-400',
+        bg: 'bg-orange-500/10',
+        border: 'border-orange-500/30',
+        activeText: 'text-orange-600 dark:text-orange-400'
+      };
       default: return {
         text: 'text-blue-600 dark:text-blue-400',
         bg: 'bg-blue-500/10',
@@ -346,21 +457,25 @@ const FeatureShowcase = () => {
         <div className="text-center mb-16 space-y-4">
           <h2 className="text-4xl md:text-5xl font-light text-gray-900 dark:text-white animate-fade-in">
             {/* <ShinyText
-              text="Athena's Unified Testing Ecosystem"
+              text="Playwright Clarity's Unified Testing Ecosystem"
               disabled={false}
               speed={3}
               className="text-gray-900 dark:text-white"
             /> */}
             <span className="block mt-2 text-3xl md:text-4xl font-normal text-gray-500 dark:text-gray-400">
-              Everything A Testing Team Ever Wish For.
+              Transforming Test Data into Actionable Intelligence.
             </span>
           </h2>
           <p className="text-xl text-gray-600 dark:text-gray-400 max-w-3xl mx-auto font-light animate-fade-in animate-stagger-1">
-            From test generation to execution and analysis, Athena provides a complete suite of tools to streamline your quality assurance process.
+            From test analysis to AI Integration, Playwright Clarity provides a complete suite of tools to streamline your quality assurance process.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <div
+          className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+        >
 
           {/* Left Side: Window Display */}
           <div className="lg:col-span-8">
@@ -375,7 +490,7 @@ const FeatureShowcase = () => {
                 </div>
                 <div className="ml-4 flex-1 text-center pr-12">
                   <div className="inline-flex items-center px-3 py-1 rounded-full bg-gray-100 dark:bg-slate-800/50 border border-gray-200 dark:border-slate-700/50 text-xs text-gray-500 dark:text-slate-400 font-mono transition-colors">
-                    athena://{activeFeature}
+                    {activeFeature}
                   </div>
                 </div>
               </div>

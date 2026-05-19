@@ -8,29 +8,39 @@ import { DataProvider } from "@/context/DataContext";
 import Index from "./pages/Index";
 import Hub from "./pages/Hub";
 import AIHubLayout from "./pages/AIHub/Layout";
-import AIHub from "./pages/AIHub/Index";
+import AIHubDashboard from "./pages/AIHub/Dashboard";
+import AIHubChat from "./pages/AIHub/Chat";
+import AIHubAgents from "./pages/AIHub/Agents";
+import AIHubInsights from "./pages/AIHub/Insights";
+import AIHubHistory from "./pages/AIHub/History";
+import AIHubUsage from "./pages/AIHub/Usage";
 import AISettingsPage from "./pages/AIHub/Settings";
 import NotFound from "./pages/NotFound";
-import AllureObserveLayout from "./pages/AllureObeserve/Layout";
-import AllureObserveHome from "./pages/AllureObeserve/Home";
-import AllureObserveDashboard from "./pages/AllureObeserve/Dashboard";
-import AllureObserveTestExplorer from "./pages/AllureObeserve/TestExplorer";
-import AllureObserveFailures from "./pages/AllureObeserve/Failures";
-import AllureObserveFlakyInsights from "./pages/AllureObeserve/FlakyInsights";
-import AllureObserveTimeline from "./pages/AllureObeserve/Timeline";
-import AllureObserveHistory from "./pages/AllureObeserve/History";
+import ObservabilityHubLayout from "./pages/ObservabilityHub/Layout";
+import ObservabilityHubHome from "./pages/ObservabilityHub/Home";
+import ObservabilityHubDashboard from "./pages/ObservabilityHub/Dashboard";
+import ObservabilityHubTestExplorer from "./pages/ObservabilityHub/TestExplorer";
+import ObservabilityHubFailures from "./pages/ObservabilityHub/Failures";
+import ObservabilityHubFlakyInsights from "./pages/ObservabilityHub/FlakyInsights";
+import ObservabilityHubTimeline from "./pages/ObservabilityHub/Timeline";
+import ObservabilityHubHistory from "./pages/ObservabilityHub/History";
+import ObservabilityHubReleaseReadiness from "./pages/ObservabilityHub/ReleaseReadiness";
+import ObservabilityHubSkippedTests from "./pages/ObservabilityHub/SkippedTests";
+import QTestHubLayout from "./pages/QTestHub/Layout";
+import QTestHubProjects from "./pages/QTestHub/Projects";
+import QTestHubTestCases from "./pages/QTestHub/TestCases";
+import QTestHubAnalytics from "./pages/QTestHub/Analytics";
+import JiraHubLayout from "./pages/JiraHub/Layout";
+import JiraHubSearch from "./pages/JiraHub/Search";
+import AzHubLayout from "./pages/AzHub/Layout";
+import AzHubSearch from "./pages/AzHub/Search";
 import CICDHubLayout from "./pages/CICDHub/Layout";
-import CICDHubHome from "./pages/CICDHub/Home";
-import CICDHubPipelines from "./pages/CICDHub/Pipelines";
-import CICDHubWorkflows from "./pages/CICDHub/Workflows";
-import CICDHubDeployments from "./pages/CICDHub/Deployments";
-import CICDHubArtifacts from "./pages/CICDHub/Artifacts";
-import CICDHubAnalytics from "./pages/CICDHub/Analytics";
-import CICDHubSettings from "./pages/CICDHub/Settings";
-import CICDHubTestResults from "./pages/CICDHub/TestResults";
-import ApiReference from "./pages/ApiReference/ApiReference";
+import CICDHubPullRequests from "./pages/CICDHub/PullRequests";
+import AgentSessions from "./pages/CICDHub/AgentSessions";
+
 import Documentation from "./pages/Documentation/Documentation";
-import ComparePage from "./pages/Compare/ComparePage";
+import ComparePage from "./pages/ReportHub/ComparePage";
+import ScrollToTop from "@/components/ScrollToTop";
 
 const queryClient = new QueryClient();
 
@@ -41,45 +51,55 @@ const App = () => {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="playwright-clarity-theme">
         <DataProvider>
           <TooltipProvider>
             <Toaster />
             <Sonner />
             <BrowserRouter basename={basename}>
+              <ScrollToTop />
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/Hub" element={<Hub />} />
                 <Route path="/compare" element={<ComparePage />} />
-                <Route path="/api-reference" element={<ApiReference />} />
+
                 <Route path="/documentation" element={<Documentation />} />
                 <Route path="/AI" element={<AIHubLayout />}>
-                  <Route index element={<AIHub />} />
-                  <Route path="chat" element={<AIHub />} />
-                  <Route path="agents" element={<AIHub />} />
-                  <Route path="insights" element={<AIHub />} />
-                  <Route path="history" element={<AIHub />} />
-                  <Route path="usage" element={<AIHub />} />
+                  <Route index element={<AIHubDashboard />} />
+                  <Route path="dashboard" element={<AIHubDashboard />} />
+                  <Route path="chat" element={<AIHubChat />} />
+                  <Route path="agents" element={<AIHubAgents />} />
+                  <Route path="insights" element={<AIHubInsights />} />
+                  <Route path="history" element={<AIHubHistory />} />
+                  <Route path="usage" element={<AIHubUsage />} />
                   <Route path="settings" element={<AISettingsPage />} />
                 </Route>
-                <Route path="/AllureObserve" element={<AllureObserveLayout />}>
-                  <Route index element={<AllureObserveHome />} />
-                  <Route path="Dashboard" element={<AllureObserveDashboard />} />
-                  <Route path="TestExplorer" element={<AllureObserveTestExplorer />} />
-                  <Route path="Failures" element={<AllureObserveFailures />} />
-                  <Route path="FlakyInsights" element={<AllureObserveFlakyInsights />} />
-                  <Route path="Timeline" element={<AllureObserveTimeline />} />
-                  <Route path="History" element={<AllureObserveHistory />} />
+                <Route path="/ObservabilityHub" element={<ObservabilityHubLayout />}>
+                  <Route index element={<ObservabilityHubHome />} />
+                  <Route path="Dashboard" element={<ObservabilityHubDashboard />} />
+                  <Route path="TestExplorer" element={<ObservabilityHubTestExplorer />} />
+                  <Route path="Failures" element={<ObservabilityHubFailures />} />
+                  <Route path="FlakyInsights" element={<ObservabilityHubFlakyInsights />} />
+                  <Route path="Timeline" element={<ObservabilityHubTimeline />} />
+                  <Route path="History" element={<ObservabilityHubHistory />} />
+                  <Route path="ReleaseReadiness" element={<ObservabilityHubReleaseReadiness />} />
+                  <Route path="SkippedTests" element={<ObservabilityHubSkippedTests />} />
+                </Route>
+                <Route path="/qtesthub" element={<QTestHubLayout />}>
+                  <Route index element={<QTestHubProjects />} />
+                  <Route path="test-cases" element={<QTestHubTestCases />} />
+                  <Route path="analytics" element={<QTestHubAnalytics />} />
+                </Route>
+                <Route path="/jirahub" element={<JiraHubLayout />}>
+                  <Route index element={<JiraHubSearch />} />
+                </Route>
+                <Route path="/azhub" element={<AzHubLayout />}>
+                  <Route index element={<AzHubSearch />} />
                 </Route>
                 <Route path="/cicdhub" element={<CICDHubLayout />}>
-                  <Route index element={<CICDHubHome />} />
-                  <Route path="pipelines" element={<CICDHubPipelines />} />
-                  <Route path="workflows" element={<CICDHubWorkflows />} />
-                  <Route path="deployments" element={<CICDHubDeployments />} />
-                  <Route path="artifacts" element={<CICDHubArtifacts />} />
-                  <Route path="analytics" element={<CICDHubAnalytics />} />
-                  <Route path="tests" element={<CICDHubTestResults />} />
-                  <Route path="settings" element={<CICDHubSettings />} />
+                  <Route index element={<CICDHubPullRequests />} />
+                  <Route path="pull-requests" element={<CICDHubPullRequests />} />
+                  <Route path="agents" element={<AgentSessions />} />
                 </Route>
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />

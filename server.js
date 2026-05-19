@@ -4,32 +4,105 @@ import path from 'path';
 import cors from 'cors';
 import compression from 'compression';
 import { fileURLToPath } from 'url';
-import { scanAllureReports } from './src/ReportScanner/api/scan-allure-reports.js';
+import { exec } from 'child_process';
+import os from 'os';
+import dotenv from 'dotenv';
+import pwTestResults from './src/Schema/PWTestResults.js';
+import { CopilotClient, approveAll } from '@github/copilot-sdk';
 
+// Load .env file so GITHUB_COPILOT_TOKEN and other vars are available
+dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+let copilotClient = null;
+const activeSessions = new Map();
+
+async function getCopilotClient() {
+  if (!copilotClient) {
+    const token = process.env.GITHUB_COPILOT_TOKEN || process.env.GITHUB_TOKEN;
+    copilotClient = new CopilotClient({ token });
+    await copilotClient.start();
+  }
+  return copilotClient;
+}
+
+function buildProviderConfig() {
+  const type = process.env.VITE_BYOK_PROVIDER;
+  const baseUrl = process.env.VITE_BYOK_BASE_URL;
+  if (!type) return undefined;
+  return {
+    type,
+    baseUrl,
+    apiKey: process.env.VITE_BYOK_API_KEY,
+    wireApi: process.env.VITE_BYOK_WIRE_API || 'completions',
+  };
+}
+
+async function getSession(sessionId, options = {}) {
+  const client = await getCopilotClient();
+  const provider = buildProviderConfig();
+  const config = { ...options, provider, onPermissionRequest: approveAll };
+
+  if (sessionId) {
+    if (activeSessions.has(sessionId)) {
+      return activeSessions.get(sessionId);
+    }
+    const session = await client.createSession(config);
+    activeSessions.set(sessionId, session);
+    return session;
+  }
+  return await client.createSession(config);
+}
+
 const app = express();
 const PORT = process.env.PORT || 3000;
-const SCAN_DIRECTORY = process.env.SCAN_DIRECTORY || '../AutomationReports'; // Directory name to scan for reports (can be relative path like ../AutomationReports)
+const SCAN_DIRECTORY = process.env.SCAN_DIRECTORY || '../AutomationReports';
 
 app.use(cors());
-app.use(compression()); // Enable gzip compression
-app.use(express.json());
+app.use(compression());
+app.use(express.json({ limit: '10mb' }));
 
-// Log incoming requests
+const resolvedScanDir = path.resolve(process.cwd(), SCAN_DIRECTORY);
+app.use('/AutomationReports', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+}, express.static(resolvedScanDir));
+
 app.use((req, res, next) => {
   const now = new Date().toLocaleTimeString();
   console.log(`[${now}] ${req.method} ${req.path}`);
   next();
 });
 
-// Import the new Allure reports scanner and optimized endpoints
+const findPlaywrightReports = (dir, fileList = []) => {
+  const files = fs.readdirSync(dir);
 
+  files.forEach(file => {
+    const filePath = path.join(dir, file);
+    const stat = fs.statSync(filePath);
 
+    if (stat.isDirectory()) {
+      if (file !== 'node_modules' && file !== '.git') {
+        findPlaywrightReports(filePath, fileList);
+      }
+    } else {
+      if (file === 'test-results.json') {
+        fileList.push(filePath);
+      }
+    }
+  });
 
-// API endpoint to fetch test source code
+  return fileList;
+};
+
 app.get('/api/test-source', (req, res) => {
   try {
     const { fileName } = req.query;
@@ -38,12 +111,9 @@ app.get('/api/test-source', (req, res) => {
       return res.status(400).json({ success: false, error: 'fileName parameter is required' });
     }
 
-    // For demo purposes, we default to the local 'tests' directory
-    // In production, this should be configurable or mapped from the project name
     const TEST_SOURCE_ROOT = process.env.TEST_SOURCE_ROOT || './tests';
     const filePath = path.resolve(process.cwd(), TEST_SOURCE_ROOT, fileName);
 
-    // Security check: Ensure we don't traverse out of the allowed directory
     const resolvedRoot = path.resolve(process.cwd(), TEST_SOURCE_ROOT);
     if (!filePath.startsWith(resolvedRoot)) {
       return res.status(403).json({ success: false, error: 'Access denied: Invalid file path' });
@@ -62,8 +132,324 @@ app.get('/api/test-source', (req, res) => {
   }
 });
 
-// API endpoint to scan Allure reports with detailed parsing
-app.get('/api/scan-allure-reports', scanAllureReports);
+app.get('/api/pw-history', (req, res) => {
+  try {
+    const scanDir = path.resolve(process.cwd(), SCAN_DIRECTORY);
+
+    if (fs.existsSync(scanDir)) {
+      const reportFiles = findPlaywrightReports(scanDir);
+      console.log(`[PW Scanner] Found ${reportFiles.length} Playwright reports.`);
+
+      reportFiles.forEach(subPath => {
+        try {
+          const rawData = fs.readFileSync(subPath, 'utf8');
+          const json = JSON.parse(rawData);
+          pwTestResults.addResult(json, subPath);
+        } catch (e) {
+          console.error(`[PW Scanner] Error reading ${subPath}:`, e);
+        }
+      });
+
+      pwTestResults.sync(reportFiles);
+    } else {
+      console.warn(`[PW Scanner] Directory not found: ${scanDir}`);
+    }
+
+    res.json(pwTestResults.getHistory());
+  } catch (error) {
+    console.error('Error fetching/scanning PW history:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/open-report', (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  console.log(`[PW Report] Opening local URL natively: ${url}`);
+  let command;
+
+  if (process.platform === 'win32' && url.includes('file://') && url.includes('#')) {
+    const tmpFile = path.join(os.tmpdir(), `pw-redirect-${Date.now()}.html`);
+    const htmlContent = `<!DOCTYPE html><html><head><title>Playwright Report</title></head><body>Redirecting to Playwright Report...<script>window.location.replace(${JSON.stringify(url)});</script></body></html>`;
+    fs.writeFileSync(tmpFile, htmlContent);
+    command = `start "" "${tmpFile}"`;
+  } else {
+    const safeUrl = process.platform === 'win32' ? url.replace(/&/g, '^&') : url;
+    command = process.platform === 'win32' ? `start "" "${safeUrl}"` :
+      process.platform === 'darwin' ? `open "${safeUrl}"` :
+        `xdg-open "${safeUrl}"`;
+  }
+
+  exec(command, (err) => {
+    if (err) {
+      console.error('Failed to open local report:', err);
+      return res.status(500).json({ error: 'Failed native open' });
+    }
+    res.json({ success: true });
+  });
+});
+
+app.all('/api/qtest/{*path}', async (req, res) => {
+  try {
+    const qtestHost = req.headers['x-qtest-host'] || 'apttus.qtestnet.com';
+    const targetPath = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
+    const targetUrl = new URL(`https://${qtestHost}/${targetPath}`);
+    Object.entries(req.query).forEach(([k, v]) => targetUrl.searchParams.set(k, String(v)));
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (req.headers.authorization) headers['Authorization'] = req.headers.authorization;
+
+    const fetchOpts = { method: req.method, headers };
+    if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body) {
+      fetchOpts.body = JSON.stringify(req.body);
+    }
+
+    const upstream = await fetch(targetUrl.toString(), fetchOpts);
+    const contentType = upstream.headers.get('content-type') || '';
+
+    ['x-ratelimit-remaining-minute', 'x-ratelimit-remaining-month', 'retry-after'].forEach(h => {
+      const v = upstream.headers.get(h);
+      if (v) res.set(h, v);
+    });
+
+    res.status(upstream.status);
+    if (contentType.includes('application/json')) {
+      const data = await upstream.json();
+      res.json(data);
+    } else {
+      const text = await upstream.text();
+      res.send(text);
+    }
+  } catch (err) {
+    console.error('[QTest Proxy] Error:', err.message);
+    res.status(502).json({ error: 'QTest proxy error', message: err.message });
+  }
+});
+
+app.all('/api/jira/{*path}', async (req, res) => {
+  try {
+    const jiraUrl = process.env.VITE_JIRA_URL;
+    const jiraEmail = process.env.VITE_JIRA_EMAIL;
+    const jiraToken = process.env.VITE_JIRA_TOKEN;
+
+    if (!jiraUrl || !jiraEmail || !jiraToken) {
+      return res.status(503).json({ error: 'Jira is not configured on the server. Set VITE_JIRA_URL, VITE_JIRA_EMAIL, VITE_JIRA_TOKEN in .env.' });
+    }
+
+    const targetPath = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
+    const targetUrl = new URL(`${jiraUrl}/rest/api/3/${targetPath}`);
+    Object.entries(req.query).forEach(([k, v]) => targetUrl.searchParams.set(k, String(v)));
+
+    const credentials = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+    const headers = {
+      'Authorization': `Basic ${credentials}`,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+
+    const fetchOpts = { method: req.method, headers };
+    if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body) {
+      fetchOpts.body = JSON.stringify(req.body);
+    }
+
+    const upstream = await fetch(targetUrl.toString(), fetchOpts);
+    const contentType = upstream.headers.get('content-type') || '';
+    res.status(upstream.status);
+    if (contentType.includes('application/json')) {
+      const data = await upstream.json();
+      res.json(data);
+    } else {
+      const text = await upstream.text();
+      res.send(text);
+    }
+  } catch (err) {
+    console.error('[Jira Proxy] Error:', err.message);
+    res.status(502).json({ error: 'Jira proxy error', message: err.message });
+  }
+});
+
+// ─── GitHub Copilot Proxy ──────────────────────────────────────────
+
+app.get('/api/copilot/status', async (_req, res) => {
+  try {
+    const client = await getCopilotClient();
+    res.json({ configured: true, provider: 'copilot' });
+  } catch (err) {
+    res.json({ configured: false, error: err.message });
+  }
+});
+
+app.post('/api/copilot/complete', async (req, res) => {
+  try {
+    const { messages, model, temperature, maxTokens, sessionId } = req.body;
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'messages array is required.' });
+    }
+
+    const sessionModel = process.env.VITE_COPILOT_MODEL || model || 'gpt-4.1';
+    const providerCfg = buildProviderConfig();
+    console.log(`[Copilot Complete] Model: ${sessionModel} | Provider: ${providerCfg ? providerCfg.type : 'github'} | BaseURL: ${providerCfg ? providerCfg.baseUrl : 'default'}`);
+
+    const session = await getSession(sessionId, { model: sessionModel });
+
+    const prompt = messages.map(m => m.role === 'system' ? `System Instructions:\n${m.content}\n` : m.content).join('\n\n');
+
+    const response = await session.sendAndWait({
+      prompt
+    });
+
+    if (!sessionId) {
+      await session.destroy();
+    }
+
+    res.json({
+      content: response.data?.content || '',
+      model: response.data?.model || sessionModel,
+      finishReason: 'stop',
+      usage: { prompt_tokens: 0, completion_tokens: response.data?.outputTokens || 0, total_tokens: response.data?.outputTokens || 0 },
+    });
+  } catch (err) {
+    console.error('[Copilot Complete] Error:', err.message);
+    res.status(502).json({ error: `Copilot complete error: ${err.message}` });
+  }
+});
+
+app.post('/api/copilot/stream', async (req, res) => {
+  let session = null;
+  const { sessionId } = req.body;
+  try {
+    const { messages, model } = req.body;
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'messages array is required.' });
+    }
+
+    const sessionModel = process.env.VITE_COPILOT_MODEL || model || 'gpt-4o';
+    session = await getSession(sessionId, {
+      model: sessionModel,
+      streaming: true,
+    });
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    session.on('assistant.message_delta', (data) => {
+      const chunk = `data: ${JSON.stringify({ choices: [{ delta: { content: data.content } }] })}\n\n`;
+      res.write(chunk);
+    });
+
+    session.on('assistant.message', () => {
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+
+    session.on('error', (err) => {
+      console.error('[Copilot Stream] Session error:', err.message);
+      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+      res.end();
+    });
+
+    await session.send({ 
+      prompt: messages.map(m => m.role === 'system' ? `System Instructions:\n${m.content}\n` : m.content).join('\n\n')
+    });
+
+  } catch (err) {
+    console.error('[Copilot Stream] Error:', err.message);
+    if (!res.headersSent) {
+      res.status(502).json({ error: `Copilot stream error: ${err.message}` });
+    } else {
+      res.end();
+    }
+  } finally {
+    if (session && !sessionId) {
+      setTimeout(() => session.destroy().catch(console.error), 100);
+    }
+  }
+});
+
+let cachedTestData = null;
+
+app.post('/api/copilot-extension/test-data', (req, res) => {
+  cachedTestData = req.body;
+  res.json({ ok: true });
+});
+
+app.post('/api/copilot-extension/agent', async (req, res) => {
+  let session = null;
+  try {
+    const { messages } = req.body;
+    const userMessage = messages?.filter(m => m.role === 'user')?.pop()?.content || '';
+
+    const lower = userMessage.toLowerCase();
+    let intent = 'general';
+    if (lower.includes('fail') || lower.includes('error') || lower.includes('broken')) intent = 'failure-analysis';
+    else if (lower.includes('flak') || lower.includes('unstable')) intent = 'flaky-analysis';
+    else if (lower.includes('slow') || lower.includes('perf') || lower.includes('regress')) intent = 'performance-analysis';
+    else if (lower.includes('summary') || lower.includes('overview') || lower.includes('health')) intent = 'dashboard-summary';
+    else if (lower.includes('trend') || lower.includes('history') || lower.includes('predict')) intent = 'trend-analysis';
+    else if (lower.includes('help') || lower.includes('what can')) intent = 'help';
+
+    let contextStr = 'No test data loaded. Open Playwright Clarity and load a report first.';
+    if (cachedTestData) {
+      const td = cachedTestData;
+      contextStr = `Test Suite: ${td.totalTests || 0} total, ${td.passedTests || 0} passed, ${td.failedTests || 0} failed, ${td.skippedTests || 0} skipped. Pass rate: ${td.passRate ? td.passRate.toFixed(1) : 0}%.`;
+    }
+
+    const systemPrompt = `You are the Playwright Clarity AI assistant, a GitHub Copilot Extension for test observability. Help engineering teams understand test results, root causes, flaky tests, and performance.
+Current intent: ${intent}
+Test data context: ${contextStr}
+
+Guidelines: Be concise, use markdown, provide actionable recommendations, reference specific test names when available.`;
+
+    const agentMessages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ];
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    session = await getSession(null, {
+      model: process.env.VITE_COPILOT_MODEL || 'gpt-4.1',
+      streaming: true,
+    });
+
+    session.on('assistant.message_delta', (data) => {
+      const chunk = `data: ${JSON.stringify({ choices: [{ delta: { content: data.content } }] })}\n\n`;
+      res.write(chunk);
+    });
+
+    session.on('assistant.message', () => {
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+
+    session.on('error', (err) => {
+      console.error('[Copilot Extension Agent] Session error:', err.message);
+      res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+      res.end();
+    });
+
+    await session.send({ 
+      prompt: agentMessages.map(m => m.role === 'system' ? `System Instructions:\n${m.content}\n` : m.content).join('\n\n')
+    });
+
+  } catch (err) {
+    console.error('[Copilot Extension Agent] Error:', err.message);
+    if (!res.headersSent) {
+      res.status(502).json({ error: `Agent error: ${err.message}` });
+    } else {
+      res.end();
+    }
+  } finally {
+    if (session) {
+      setTimeout(() => session.destroy().catch(console.error), 100);
+    }
+  }
+});
 
 const server = app.listen(PORT, () => {
   console.log(`\n${'='.repeat(60)}`);
@@ -83,18 +469,21 @@ const server = app.listen(PORT, () => {
   console.log(`${'='.repeat(60)}`);
   console.log('✅ Server is running. Press Ctrl+C to stop.\n');
 
-  // Log activity periodically to show server is alive
   setInterval(() => {
     const now = new Date().toLocaleTimeString();
     console.log(`[${now}] Server is running on port ${PORT}...`);
-  }, 30000); // Log every 30 seconds
+  }, 30000);
 });
 
-// Keep the process alive
 process.stdin.resume();
 
-// Graceful shutdown
-process.on('SIGINT', () => {
+process.on('SIGINT', async () => {
   console.log('\nShutting down server...');
+  for (const session of activeSessions.values()) {
+    try { await session.destroy(); } catch (e) { }
+  }
+  if (copilotClient) {
+    try { await copilotClient.stop(); } catch (e) { }
+  }
   process.exit(0);
 });

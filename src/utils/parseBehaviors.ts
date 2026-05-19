@@ -287,6 +287,7 @@ export const getStatusColor = (status: string): string => {
 
 // Advanced analytics functions
 export const detectFlakyTests = (tests: TestBehavior[]): TestBehavior[] => {
+  // Group tests by name
   const testGroups = tests.reduce((acc, test) => {
     const key = test.name || test.fullName || 'unknown';
     if (!acc[key]) acc[key] = [];
@@ -295,17 +296,51 @@ export const detectFlakyTests = (tests: TestBehavior[]): TestBehavior[] => {
   }, {} as Record<string, TestBehavior[]>);
 
   const flakyTests: TestBehavior[] = [];
-  
+
   Object.values(testGroups).forEach(group => {
-    if (group.length > 1) {
-      const statuses = new Set(group.map(t => t.status));
-      if (statuses.size > 1) {
-        // Mark all instances as flaky if they have different statuses
-        group.forEach(test => {
-          test.flaky = true;
-          flakyTests.push(test);
-        });
+    // A test is flaky if:
+    // 1. Already marked flaky by the parser (passed on retry in the test framework)
+    // 2. Within the same runId, the test has both pass and fail results
+    // 3. The test has retryAttempts showing mixed statuses
+    let isFlaky = group.some(t => t.flaky === true);
+
+    if (!isFlaky) {
+      // Group by runId and check for mixed statuses within each run
+      const runGroups: Record<string, TestBehavior[]> = {};
+      group.forEach(t => {
+        const runKey = t.runId || 'default';
+        if (!runGroups[runKey]) runGroups[runKey] = [];
+        runGroups[runKey].push(t);
+      });
+
+      for (const runExecs of Object.values(runGroups)) {
+        if (runExecs.length > 1) {
+          const statuses = new Set(runExecs.map(t => t.status === 'broken' ? 'failed' : t.status));
+          if (statuses.has('passed') && statuses.has('failed')) {
+            isFlaky = true;
+            break;
+          }
+        }
+        // Check retryAttempts for mixed statuses
+        for (const t of runExecs) {
+          if (t.retryAttempts && t.retryAttempts.length > 0) {
+            const attemptStatuses = new Set(t.retryAttempts.map(a => a.status === 'broken' ? 'failed' : a.status));
+            attemptStatuses.add(t.status === 'broken' ? 'failed' : t.status);
+            if (attemptStatuses.has('passed') && attemptStatuses.has('failed')) {
+              isFlaky = true;
+              break;
+            }
+          }
+        }
+        if (isFlaky) break;
       }
+    }
+
+    if (isFlaky) {
+      group.forEach(test => {
+        test.flaky = true;
+        flakyTests.push(test);
+      });
     }
   });
 

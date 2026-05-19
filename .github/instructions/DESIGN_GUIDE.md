@@ -1,4 +1,4 @@
-# Athena Dashboard Design Guide
+# Playwright Clarity Design Guide
 
 This guide serves as the source of truth for design patterns, components, and styling for the **Reports Hub** and **Observability Hub**. AI agents should follow these instructions to maintain consistency and achieve a premium, professional aesthetic.
 

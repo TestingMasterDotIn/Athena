@@ -1,6 +1,6 @@
 # RAG Strategy & Implementation Guide
 
-This document outlines the strategy, learning resources, and technical plan for implementing Retrieval-Augmented Generation (RAG) in the Athena Dashboard.
+This document outlines the strategy, learning resources, and technical plan for implementing Retrieval-Augmented Generation (RAG) in Playwright Clarity.
 
 ## 1. Learning Path: Zero to Hero
 

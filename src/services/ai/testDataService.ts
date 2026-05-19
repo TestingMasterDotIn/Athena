@@ -1,4 +1,4 @@
-import { allureObserveService } from '@/services/allureObserveService';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 interface TestFailure {
   name: string;
@@ -49,7 +49,7 @@ export class TestDataService {
     if (cached) return cached;
 
     try {
-      const data = await allureObserveService.refreshAllureData();
+      const data = await pwHistoryService.refreshAllureData();
       this.setCache('testData', data);
       return data;
     } catch (error) {
@@ -63,34 +63,24 @@ export class TestDataService {
     if (cached) return cached;
 
     try {
-      const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-      const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const data = await response.json();
-      
-      if (!data.success) {
-        throw new Error(data.error || 'Failed to scan Allure reports');
-      }
+      const reportsList = await pwHistoryService.getReportsList();
+      const reports = reportsList || [];
 
       // Filter reports from the last N hours
       const cutoffTime = Date.now() - (hoursAgo * 60 * 60 * 1000);
-      let recentReports = data.reports.filter((report: any) => {
+      let recentReports = reports.filter((report) => {
         const reportDate = new Date(report.date).getTime();
         return reportDate >= cutoffTime;
       });
 
-      // If no recent reports found within the time range, 
+      // If no recent reports found within the time range,
       // return all available reports with a warning
-      if (recentReports.length === 0 && data.reports.length > 0) {
-        console.warn(`No reports found in the last ${hoursAgo} hours. Using all available reports (${data.reports.length} reports).`);
-        recentReports = data.reports;
-        
-        // Log the date range of available reports
-        const dates = data.reports.map((r: any) => new Date(r.date));
+      if (recentReports.length === 0 && reports.length > 0) {
+        console.warn(`No reports found in the last ${hoursAgo} hours. Using all available reports (${reports.length} reports).`);
+        recentReports = reports;
+
+        // Log the date range of selected reports
+        const dates = reports.map((r) => new Date(r.date));
         const oldestDate = new Date(Math.min(...dates.map((d: Date) => d.getTime())));
         const newestDate = new Date(Math.max(...dates.map((d: Date) => d.getTime())));
         console.log(`Available reports range from ${oldestDate.toLocaleDateString()} to ${newestDate.toLocaleDateString()}`);
@@ -111,7 +101,7 @@ export class TestDataService {
     const reports = [];
     const now = Date.now();
     const hoursInMs = 60 * 60 * 1000;
-    
+
     // Generate mock reports for the specified time range
     for (let i = 0; i < Math.min(hoursAgo / 6, 10); i++) {
       const reportTime = now - (i * 6 * hoursInMs);
@@ -127,10 +117,10 @@ export class TestDataService {
         tests: [
           { name: 'Login Test', status: 'passed', duration: 2500 },
           { name: 'Dashboard Load Test', status: 'passed', duration: 3500 },
-          { name: 'API Integration Test', status: 'failed', duration: 45000, statusMessage: 'Timeout waiting for response' },
+          { name: 'API Integration Test', status: 'failed', duration: 45000, statusDetails: { message: 'Timeout waiting for response' } },
           { name: 'Database Connection Test', status: 'passed', duration: 1200 },
           { name: 'E2E User Flow Test', status: 'passed', duration: 38000 },
-          { name: 'Payment Processing Test', status: 'failed', duration: 15000, statusMessage: 'Gateway connection failed' },
+          { name: 'Payment Processing Test', status: 'failed', duration: 1500, statusDetails: { message: 'Gateway connection failed' } },
           { name: 'Search Functionality Test', status: 'passed', duration: 8000 },
           { name: 'File Upload Test', status: 'passed', duration: 12000 },
           { name: 'Report Generation Test', status: 'passed', duration: 22000 },
@@ -138,7 +128,7 @@ export class TestDataService {
         ]
       });
     }
-    
+
     return reports;
   }
 
@@ -153,25 +143,25 @@ export class TestDataService {
 
       // Aggregate failures across all reports
       reports.forEach((report: any) => {
-        if (report.tests) {
+        if (report.tests && Array.isArray(report.tests)) {
           report.tests.forEach((test: any) => {
             if (test.status === 'failed' || test.status === 'broken') {
               const existing = failureMap.get(test.name) || {
                 name: test.name,
                 count: 0,
                 lastFailure: new Date(report.date),
-                errorMessage: test.statusMessage,
+                errorMessage: test.statusDetails?.message || test.statusMessage,
                 errorType: test.status,
                 duration: test.duration,
-                suite: test.suite
+                suite: test.suiteName || test.suite
               };
-              
+
               existing.count++;
               if (new Date(report.date) > existing.lastFailure) {
                 existing.lastFailure = new Date(report.date);
-                existing.errorMessage = test.statusMessage || existing.errorMessage;
+                existing.errorMessage = test.statusDetails?.message || test.statusMessage || existing.errorMessage;
               }
-              
+
               failureMap.set(test.name, existing);
             }
           });
@@ -201,24 +191,24 @@ export class TestDataService {
       let totalFailures = 0;
 
       reports.forEach((report: any) => {
-        if (report.tests) {
+        if (report.tests && Array.isArray(report.tests)) {
           report.tests.forEach((test: any) => {
             if (test.status === 'failed' || test.status === 'broken') {
               totalFailures++;
-              const errorMessage = test.statusMessage || 'Unknown error';
-              
+              const errorMessage = test.statusDetails?.message || test.statusMessage || 'Unknown error';
+
               // Categorize failures
               let category = 'Other';
               if (errorMessage.toLowerCase().includes('timeout')) {
                 category = 'Timeout Issues';
-              } else if (errorMessage.toLowerCase().includes('element not found') || 
-                         errorMessage.toLowerCase().includes('no such element')) {
+              } else if (errorMessage.toLowerCase().includes('element not found') ||
+                errorMessage.toLowerCase().includes('no such element')) {
                 category = 'Selector Issues';
-              } else if (errorMessage.toLowerCase().includes('network') || 
-                         errorMessage.toLowerCase().includes('connection')) {
+              } else if (errorMessage.toLowerCase().includes('network') ||
+                errorMessage.toLowerCase().includes('connection')) {
                 category = 'Network Failures';
-              } else if (errorMessage.toLowerCase().includes('assertion') || 
-                         errorMessage.toLowerCase().includes('expected')) {
+              } else if (errorMessage.toLowerCase().includes('assertion') ||
+                errorMessage.toLowerCase().includes('expected')) {
                 category = 'Assertion Failures';
               }
 
@@ -253,11 +243,11 @@ export class TestDataService {
     try {
       const reports = await this.getRecentReports(168); // Last 7 days
       console.log(`Fetched ${reports.length} reports for slowest tests analysis`);
-      
+
       const testDurations = new Map<string, { totalDuration: number; count: number; maxDuration: number }>();
 
       reports.forEach((report: any) => {
-        if (report.tests) {
+        if (report.tests && Array.isArray(report.tests)) {
           report.tests.forEach((test: any) => {
             if (test.duration && test.status !== 'skipped') {
               const existing = testDurations.get(test.name) || { totalDuration: 0, count: 0, maxDuration: 0 };
@@ -351,14 +341,14 @@ export class TestDataService {
 
     try {
       const reports = await this.getRecentReports(168); // Last 7 days
-      
+
       // Log report information for debugging
       console.log(`Analyzing ${reports.length} reports for flaky tests`);
-      
+
       const testResults = new Map<string, { passed: number; failed: number; total: number }>();
 
       reports.forEach((report: any) => {
-        if (report.tests) {
+        if (report.tests && Array.isArray(report.tests)) {
           report.tests.forEach((test: any) => {
             if (test.status !== 'skipped') {
               const existing = testResults.get(test.name) || { passed: 0, failed: 0, total: 0 };
@@ -433,7 +423,7 @@ export class TestDataService {
         metrics: {
           totalFailures24h: topFailed.reduce((sum, test) => sum + test.count, 0),
           uniqueFailures24h: topFailed.length,
-          avgTestDuration: slowest.length > 0 ? 
+          avgTestDuration: slowest.length > 0 ?
             slowest.reduce((sum, test) => sum + test.avgDuration, 0) / slowest.length : 0,
           flakyTestCount: flaky.length
         }

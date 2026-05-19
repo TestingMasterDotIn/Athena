@@ -1,17 +1,21 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, Database, Eye, Brain, GitBranch, Bot } from 'lucide-react';
+import { Home, Database, Eye, Brain, FlaskConical, Bot, GitBranch, Kanban, LayoutDashboard } from 'lucide-react';
 import { PulsingDot } from '@/components/ReactBitsAnimations';
 
 interface NavigationTab {
   path: string;
   label: string;
   icon: React.ReactNode;
-  color: 'gray' | 'blue' | 'purple' | 'emerald' | 'orange' | 'pink';
+  color: 'gray' | 'blue' | 'purple' | 'emerald' | 'orange' | 'cyan';
   description?: string;
 }
 
-const navigationTabs: NavigationTab[] = [
+const testMgmtTool = import.meta.env.VITE_TEST_MANAGEMENT_TOOL || 'jira';
+const enableCicdHub = import.meta.env.VITE_ENABLE_CICD_HUB !== 'false';
+const enableAiHub = import.meta.env.VITE_ENABLE_AI_HUB !== 'false';
+
+const baseTabs: NavigationTab[] = [
   {
     path: '/',
     label: 'Home',
@@ -27,35 +31,61 @@ const navigationTabs: NavigationTab[] = [
     description: 'Test reports & analytics'
   },
   {
-    path: '/AllureObserve',
+    path: '/ObservabilityHub',
     label: 'Observability Hub',
     icon: <Eye className="h-4 w-4" />,
     color: 'purple',
     description: 'Real-time monitoring'
-  },
-  {
-    path: '/cicdhub',
-    label: 'CI/CD Hub',
-    icon: <GitBranch className="h-4 w-4" />,
-    color: 'pink',
-    description: 'CI/CD pipeline monitoring'
-  },
-  {
+  }
+];
+
+if (testMgmtTool === 'qtest') {
+  baseTabs.push({
+    path: '/qtesthub',
+    label: 'QTest Hub',
+    icon: <FlaskConical className="h-4 w-4" />,
+    color: 'cyan',
+    description: 'QTest test management'
+  });
+} else if (testMgmtTool === 'azhub') {
+  baseTabs.push({
+    path: '/azhub',
+    label: 'AzHub',
+    icon: <LayoutDashboard className="h-4 w-4" />,
+    color: 'blue',
+    description: 'AzureDevops test management'
+  });
+} else {
+  baseTabs.push({
+    path: '/jirahub',
+    label: 'Jira Hub',
+    icon: <FlaskConical className="h-4 w-4" />,
+    color: 'cyan',
+    description: 'Jira test management'
+  });
+}
+
+if (enableAiHub) {
+  baseTabs.push({
     path: '/AI',
     label: 'AI Hub',
     icon: <Brain className="h-4 w-4" />,
     color: 'emerald',
     description: 'Intelligent analysis'
-  },
-  // {
-  //   path: '/AgentHub',
-  //   label: 'Agent Hub',
-  //   icon: <Bot className="h-4 w-4" />,
-  //   color: 'purple',
-  //   description: 'Autonomous AI testing agents'
-  // }
-  
-];const getColorClasses = (color: 'gray' | 'blue' | 'purple' | 'emerald' | 'orange' | 'pink', isActive: boolean) => {
+  });
+}
+
+if (enableCicdHub) {
+  baseTabs.push({
+    path: '/cicdhub',
+    label: 'CI/CD Hub',
+    icon: <GitBranch className="h-4 w-4" />,
+    color: 'orange',
+    description: 'GitHub Actions & pipeline monitoring'
+  });
+}
+
+const navigationTabs = baseTabs; const getColorClasses = (color: 'gray' | 'blue' | 'purple' | 'emerald' | 'orange' | 'cyan', isActive: boolean) => {
   const colorMap = {
     gray: {
       active: 'bg-gray-500/20 text-gray-700 dark:text-gray-300 border-gray-400/50',
@@ -77,9 +107,9 @@ const navigationTabs: NavigationTab[] = [
       active: 'bg-orange-500/20 text-orange-700 dark:text-orange-300 border-orange-400/50',
       inactive: 'hover:bg-orange-50 dark:hover:bg-orange-900/30 text-orange-600 dark:text-orange-400 border-orange-200/30 dark:border-orange-700/30'
     },
-    pink: {
-      active: 'bg-pink-500/20 text-pink-700 dark:text-pink-300 border-pink-400/50',
-      inactive: 'hover:bg-pink-50 dark:hover:bg-pink-900/30 text-pink-600 dark:text-pink-400 border-pink-200/30 dark:border-pink-700/30'
+    cyan: {
+      active: 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-400/50',
+      inactive: 'hover:bg-cyan-50 dark:hover:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 border-cyan-200/30 dark:border-cyan-700/30'
     }
   };
 
@@ -92,8 +122,8 @@ interface NavigationTabsProps {
   className?: string;
 }
 
-const NavigationTabs: React.FC<NavigationTabsProps> = ({ 
-  variant = 'default', 
+const NavigationTabs: React.FC<NavigationTabsProps> = ({
+  variant = 'default',
   showDescriptions = false,
   className = ''
 }) => {
@@ -107,7 +137,7 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
   if (variant === 'compact') {
     return (
-      <div className={`flex items-center gap-1 p-1 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-gray-700/30 shadow-lg max-w-fit mx-auto ${className}`}>
+      <div className={`flex flex-nowrap items-center gap-1 p-1 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-gray-700/30 shadow-lg overflow-x-auto max-w-[calc(100vw-5rem)] mx-auto scrollbar-none ${className}`}>
         {navigationTabs.map((tab) => {
           const active = isActive(tab.path);
           return (
@@ -115,9 +145,9 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
               key={tab.path}
               onClick={() => navigate(tab.path)}
               className={`
-                relative px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded-xl font-medium text-xs sm:text-sm transition-all duration-300 transform hover:scale-105
-                ${active 
-                  ? `${getColorClasses(tab.color, true)} shadow-lg` 
+                relative px-2 sm:px-3 lg:px-4 py-1.5 sm:py-2 rounded-xl font-medium text-xs sm:text-sm transition-all duration-300 transform hover:scale-105 whitespace-nowrap
+                ${active
+                  ? `${getColorClasses(tab.color, true)} shadow-lg`
                   : `${getColorClasses(tab.color, false)} hover:shadow-md`
                 }
               `}
@@ -136,7 +166,7 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
   if (variant === 'pills') {
     return (
-      <div className={`flex items-center gap-1 sm:gap-2 flex-wrap justify-center max-w-4xl mx-auto ${className}`}>
+      <div className={`flex flex-nowrap items-center gap-1 sm:gap-2 max-w-[calc(100vw-5rem)] mx-auto overflow-x-auto scrollbar-none ${className}`}>
         {navigationTabs.map((tab) => {
           const active = isActive(tab.path);
           return (
@@ -145,9 +175,9 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
               onClick={() => navigate(tab.path)}
               disabled={active}
               className={`
-                group relative overflow-hidden px-3 sm:px-4 lg:px-6 py-2 sm:py-2.5 lg:py-3 rounded-full font-medium text-xs sm:text-sm transition-all duration-300 transform hover:scale-105 backdrop-blur-xl border
-                ${active 
-                  ? `${getColorClasses(tab.color, true)} cursor-default shadow-lg` 
+                group relative overflow-hidden px-2.5 sm:px-3 lg:px-4 py-1.5 sm:py-2 lg:py-2.5 rounded-full font-medium text-xs sm:text-xs lg:text-sm transition-all duration-300 transform hover:scale-105 backdrop-blur-xl border whitespace-nowrap
+                ${active
+                  ? `${getColorClasses(tab.color, true)} cursor-default shadow-lg`
                   : `${getColorClasses(tab.color, false)} hover:shadow-md`
                 }
               `}
@@ -169,7 +199,7 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
   // Default variant
   return (
-    <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 max-w-7xl mx-auto ${className}`}>
+    <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 xl:grid-cols-6 gap-2 sm:gap-3 max-w-7xl mx-auto ${className}`}>
       {navigationTabs.map((tab) => {
         const active = isActive(tab.path);
         return (
@@ -179,8 +209,8 @@ const NavigationTabs: React.FC<NavigationTabsProps> = ({
             disabled={active}
             className={`
               group relative overflow-hidden p-4 rounded-2xl font-medium text-sm transition-all duration-300 transform hover:scale-105 backdrop-blur-xl border
-              ${active 
-                ? `${getColorClasses(tab.color, true)} cursor-default shadow-lg` 
+              ${active
+                ? `${getColorClasses(tab.color, true)} cursor-default shadow-lg`
                 : `${getColorClasses(tab.color, false)} hover:shadow-md`
               }
             `}

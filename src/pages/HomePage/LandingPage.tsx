@@ -1,37 +1,26 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { ModernCarousel } from '@/components/ui/modern-carousel';
+import { Card, CardContent } from '@/components/ui/card';
 import { useData } from '@/context/DataContext';
 import {
-  FolderTree,
   Server,
   Database,
   FileText,
   TrendingUp,
-  Shield,
   ArrowRight,
   Building2,
   Zap,
   Search,
   BarChart3,
-  Globe,
   Clock,
   RefreshCw,
   Activity,
   Eye,
   Gauge,
   Target,
-  GitBranch,
-  Users,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  Star,
-  Award,
+  Users, Award,
   MonitorSpeaker,
   Github,
   Twitter,
@@ -41,24 +30,20 @@ import {
   Phone,
   MapPin,
   Heart,
-  Brain,
   FolderOpen,
-  CheckCircle,
-  PlayCircle,
-  Bot
+  CheckCircle
 } from 'lucide-react';
 import { ReportCard } from '../ReportHub/components/ReportCard';
 import ShinyText from '../../components/ShinyText';
 import { CountUpPercentage, CountUpLarge, CountUp } from '@/components/ui/count-up';
 import {
   GlowingCard,
-  PulsingDot,
-  TypewriterText,
-  ParticleField,
-  MorphingShape
+  PulsingDot, ParticleField
 } from '@/components/ReactBitsAnimations';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
 import FeatureShowcase from '@/components/FeatureShowcase';
+import { pwHistoryService } from '@/services/pwHistoryService';
+const PlaywrightSvg = 'public/playwright-logo.svg';
 
 interface PreviewReport {
   project: string;
@@ -71,31 +56,7 @@ interface PreviewReport {
 }
 
 // Helper functions for status management
-const getStatusIcon = (status: string) => {
-  switch (status) {
-    case 'passed':
-      return <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />;
-    case 'failed':
-      return <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />;
-    case 'warning':
-      return <Clock className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />;
-    default:
-      return <PlayCircle className="h-4 w-4 text-gray-500 dark:text-gray-400" />;
-  }
-};
 
-const getStatusVariant = (status: string): "default" | "secondary" | "destructive" | "outline" => {
-  switch (status) {
-    case 'passed':
-      return 'default';
-    case 'failed':
-      return 'destructive';
-    case 'warning':
-      return 'secondary';
-    default:
-      return 'outline';
-  }
-};
 
 export const LandingPage = () => {
   const navigate = useNavigate();
@@ -150,66 +111,62 @@ export const LandingPage = () => {
   const fetchPreviewData = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      // Only fetch Reports Hub data - Observability data is loaded automatically in background
-      const API_BASE_URL = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3000';
-      const response = await fetch(`${API_BASE_URL}/api/scan-allure-reports`);
+      // Use pwHistoryService to get reports
+      const reportsList = await pwHistoryService.getReportsList();
+      const rawReports = reportsList || [];
 
-      if (response.ok) {
-        const data = await response.json();
-        const rawReports = data.reports || [];
+      // Map new API data to PreviewReport structure
+      const reports = rawReports.map((r) => {
+        // Calculate status
+        let status: 'passed' | 'failed' | 'warning' = 'warning';
+        const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);
+        if (failedCount > 0) {
+          status = 'failed';
+        } else if (r.summary.passed > 0) {
+          status = 'passed';
+        }
 
-        // Map new API data to PreviewReport structure
-        const reports = rawReports.map((r: any) => {
-          // Calculate status
-          let status = 'warning';
-          const failedCount = (r.summary.failed || 0) + (r.summary.broken || 0);
-          if (failedCount > 0) {
-            status = 'failed';
-          } else if (r.summary.passed > 0) {
-            status = 'passed';
-          }
+        // Format duration
+        const durationMs = r.summary.duration || 0;
+        const hours = Math.floor(durationMs / 3600000);
+        const minutes = Math.floor((durationMs % 3600000) / 60000);
+        const seconds = Math.floor((durationMs % 60000) / 1000);
+        let durationStr = `${seconds}s`;
+        if (hours > 0) {
+          durationStr = `${hours}hr ${minutes}min`;
+        } else if (minutes > 0) {
+          durationStr = `${minutes}min ${seconds}s`;
+        }
 
-          // Format duration
-          const durationMs = r.summary.duration || 0;
-          const hours = Math.floor(durationMs / 3600000);
-          const minutes = Math.floor((durationMs % 3600000) / 60000);
-          const seconds = Math.floor((durationMs % 60000) / 1000);
-          let durationStr = `${seconds}s`;
-          if (hours > 0) {
-            durationStr = `${hours}hr ${minutes}min`;
-          } else if (minutes > 0) {
-            durationStr = `${minutes}min ${seconds}s`;
-          }
+        return {
+          project: r.projectName,
+          name: r.folderName,
+          status: status,
+          date: r.date,
+          runIndex: r.runIndex,
+          tests: {
+            total: r.summary.total || 0,
+            passed: r.summary.passed || 0,
+            failed: failedCount,
+            skipped: r.summary.skipped || 0
+          },
+          duration: durationStr
+        };
+      });
 
-          return {
-            project: r.projectName,
-            name: r.folderName,
-            status: status,
-            date: r.date,
-            runIndex: r.runIndex,
-            tests: {
-              total: r.summary.total || 0,
-              passed: r.summary.passed || 0,
-              failed: failedCount,
-              skipped: r.summary.skipped || 0
-            },
-            duration: durationStr
-          };
-        });
+      // Calculate preview statistics
+      const projects = new Set(reports.map((r) => r.project)).size;
+      const totalReports = reports.length;
+      const passedReports = reports.filter((r) => r.status === 'passed').length;
+      const passRate = totalReports > 0 ? Math.round((passedReports / totalReports) * 100) : 0;
 
-        // Calculate preview statistics
-        const projects = new Set(reports.map((r: any) => r.project)).size;
-        const totalReports = reports.length;
-        const passedReports = reports.filter((r: any) => r.status === 'passed').length;
-        const passRate = totalReports > 0 ? Math.round((passedReports / totalReports) * 100) : 0;
+      setPreviewData({
+        reports: reports.slice(0, 3), // Show first 3 reports
+        projects,
+        totalReports,
+        passRate
+      });
 
-        setPreviewData({
-          reports: reports.slice(0, 3), // Show first 3 reports
-          projects,
-          totalReports,
-          passRate
-        });
-      }
     } catch (error) {
       console.log('Preview data fetch failed (this is normal for demo):', error);
       // Keep default empty state for demo
@@ -222,15 +179,15 @@ export const LandingPage = () => {
     fetchPreviewData();
   }, [fetchPreviewData]); // Include fetchPreviewData as dependency
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50/30 dark:from-slate-950 dark:via-slate-900 dark:to-purple-900/20 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-sky-50/30 dark:from-slate-950 dark:via-slate-900 dark:to-sky-950/20 relative overflow-hidden">
       {/* Scrolling Navigation */}
       <ScrollingNavigation />
 
-      {/* iOS-style background elements with purple theme */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(139,92,246,0.15),_transparent_50%)] dark:bg-[radial-gradient(ellipse_at_top_right,_rgba(139,92,246,0.1),_transparent_50%)]" />
-      <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-purple-100/40 via-transparent to-transparent dark:from-purple-900/20 rounded-full blur-3xl" />
-      <div className="absolute bottom-0 left-0 w-80 h-80 bg-gradient-to-tr from-blue-100/40 via-transparent to-transparent dark:from-blue-900/20 rounded-full blur-3xl" />
-      <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-gradient-to-r from-purple-200/30 via-pink-200/30 to-blue-200/30 dark:from-purple-800/20 dark:via-pink-800/20 dark:to-blue-800/20 rounded-full blur-3xl" />
+      {/* iOS-style background elements with Playwrightroo brand theme */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(128,108,240,0.12),_transparent_50%)] dark:bg-[radial-gradient(ellipse_at_top_right,_rgba(128,108,240,0.08),_transparent_50%)]" />
+      <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-violet-100/40 via-transparent to-transparent dark:from-violet-950/20 rounded-full blur-3xl" />
+      <div className="absolute bottom-0 left-0 w-80 h-80 bg-gradient-to-tr from-[#806cf0]/20 via-transparent to-transparent dark:from-[#806cf0]/10 rounded-full blur-3xl" />
+      <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-gradient-to-r from-violet-200/30 via-fuchsia-200/30 to-violet-200/30 dark:from-violet-900/20 dark:via-fuchsia-900/20 dark:to-violet-900/20 rounded-full blur-3xl" />
 
       <div className="container mx-auto px-4 sm:px-6 py-8 sm:py-12 md:py-16 relative z-10 max-w-7xl">
         {/* Add top padding to account for fixed navigation */}
@@ -246,34 +203,35 @@ export const LandingPage = () => {
               <div className="relative group">
                 {/* Outer glow ring */}
                 <div className="absolute -inset-12 sm:-inset-14 lg:-inset-16 opacity-25">
-                  <div className="w-full h-full rounded-full bg-gradient-to-r from-purple-500 via-pink-500 to-blue-500 animate-spin-slow blur-xl"></div>
+                  <div className="w-full h-full rounded-full bg-gradient-to-r from-[#806cf0] via-[#9b8af2] to-[#6b56ea] animate-spin-slow blur-xl"></div>
                 </div>
 
-                {/* AI Agent Core */}
+                {/* Playwright Clarity Core */}
                 <div className="w-28 sm:w-32 lg:w-36 h-28 sm:h-32 lg:h-36 relative">
-                  {/* Main AI brain */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-purple-500 via-pink-500 to-blue-500 rounded-full animate-pulse shadow-2xl shadow-purple-500/20"></div>
-                  <div className="absolute inset-2 bg-gradient-to-r from-purple-400 via-pink-400 to-blue-400 rounded-full animate-pulse-reverse"></div>
-                  <div className="absolute inset-4 bg-white dark:bg-gray-900 rounded-full flex items-center justify-center">
-                    <Bot className="h-10 sm:h-12 lg:h-14 w-10 sm:w-12 lg:w-14 text-purple-600 dark:text-purple-400 animate-bounce-subtle" />
+                  {/* Main gradient ring */}
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#806cf0] via-[#9b8af2] to-[#6b56ea] rounded-full animate-pulse shadow-2xl shadow-[#806cf0]/20"></div>
+                  <div className="absolute inset-2 bg-gradient-to-r from-[#6b56ea] via-[#c4bbf7] to-[#806cf0] rounded-full animate-pulse-reverse"></div>
+                  <div className="absolute inset-4 bg-white dark:bg-gray-900 rounded-full flex items-center justify-center overflow-hidden">
+                    {/* Playwrightroo mascot */}
+                    <img src={PlaywrightSvg} alt="PlaywrightSvg" className="h-16 sm:h-20 lg:h-24 w-16 sm:w-20 lg:w-24 animate-bounce-subtle object-contain" />
                   </div>
 
                   {/* Orbiting elements */}
                   <div className="absolute -inset-8">
-                    <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-4 h-4 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full animate-orbit-1 shadow-lg shadow-purple-500/50"></div>
-                    <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-orbit-2 shadow-lg shadow-blue-500/50"></div>
-                    <div className="absolute top-1/2 left-0 transform -translate-y-1/2 w-3 h-3 bg-gradient-to-r from-pink-500 to-purple-500 rounded-full animate-orbit-3 shadow-lg shadow-pink-500/50"></div>
-                    <div className="absolute top-1/2 right-0 transform -translate-y-1/2 w-4 h-4 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full animate-orbit-4 shadow-lg shadow-purple-500/50"></div>
+                    <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-4 h-4 bg-gradient-to-r from-[#806cf0] to-[#9b8af2] rounded-full animate-orbit-1 shadow-lg shadow-[#806cf0]/50"></div>
+                    <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-[#9b8af2] to-[#806cf0] rounded-full animate-orbit-2 shadow-lg shadow-[#9b8af2]/50"></div>
+                    <div className="absolute top-1/2 left-0 transform -translate-y-1/2 w-3 h-3 bg-gradient-to-r from-[#806cf0] to-[#6b56ea] rounded-full animate-orbit-3 shadow-lg shadow-[#806cf0]/50"></div>
+                    <div className="absolute top-1/2 right-0 transform -translate-y-1/2 w-4 h-4 bg-gradient-to-r from-[#9b8af2] to-[#806cf0] rounded-full animate-orbit-4 shadow-lg shadow-[#9b8af2]/50"></div>
                   </div>
 
-                  {/* Neural network connections */}
+                  {/* Data connection lines */}
                   <div className="absolute inset-0 opacity-60">
                     <svg className="w-full h-full animate-pulse" viewBox="0 0 160 160">
                       <defs>
                         <linearGradient id="connectionGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                          <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.6" />
-                          <stop offset="50%" stopColor="#ec4899" stopOpacity="0.8" />
-                          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.6" />
+                          <stop offset="0%" stopColor="#806cf0" stopOpacity="0.6" />
+                          <stop offset="50%" stopColor="#9b8af2" stopOpacity="0.8" />
+                          <stop offset="100%" stopColor="#6b56ea" stopOpacity="0.6" />
                         </linearGradient>
                       </defs>
                       <circle cx="80" cy="40" r="2" fill="url(#connectionGradient)" className="animate-ping" />
@@ -290,24 +248,20 @@ export const LandingPage = () => {
 
                 {/* Status indicator */}
                 <div className="absolute -bottom-8 left-1/2 transform -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all duration-500 flex items-center gap-2">
-                  <PulsingDot color="purple" size="sm" />
-                  {/* <span className="text-sm font-medium text-purple-600 dark:text-purple-400">AI Neural Network Active</span> */}
+                  <PulsingDot color="red" size="sm" />
+                  {/* <span className="text-sm font-medium text-[#e53535] dark:text-[#F04F50]">Quality Intelligence Active</span> */}
                 </div>
               </div>
             </div>
 
             <div className="space-y-6 animate-fade-in">
               {/* Available Now Badge */}
-              <div className="inline-flex items-center gap-2 bg-gradient-to-r from-green-500/10 via-emerald-500/10 to-teal-500/10 dark:from-green-400/10 dark:via-emerald-400/10 dark:to-teal-400/10 text-green-700 dark:text-green-300 px-6 py-3 rounded-full text-sm font-medium backdrop-blur-sm border border-green-200/40 dark:border-green-400/30 animate-scale-in relative overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-r from-green-500/5 via-emerald-500/5 to-teal-500/5 dark:from-green-400/5 dark:via-emerald-400/5 dark:to-teal-400/5 animate-pulse"></div>
-                <CheckCircle className="h-5 w-5 text-green-600 dark:text-green-400 animate-pulse" />
-                <TypewriterText text="🚀 AI-Powered Testing Intelligence - Live Now!" delay={1000} speed={80} />
-              </div>
+              <br />
 
               <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl font-light tracking-tight">
                 <div className="animate-slide-in-left mb-2">
                   <ShinyText
-                    text="Athena"
+                    text="Playwright Clarity"
                     disabled={false}
                     speed={3}
                     className="text-gray-900 dark:text-white"
@@ -316,19 +270,19 @@ export const LandingPage = () => {
                 <div className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-normal mt-4 mb-6 animate-slide-in-right">
                   <div className="leading-relaxed pb-2">
                     <ShinyText
-                      text="Autonomous Testing Intelligence"
+                      text="Quality Intelligence Platform"
                       disabled={false}
                       speed={3}
-                      className="bg-gradient-to-r from-purple-600 via-pink-600 to-blue-600 dark:from-purple-400 dark:via-pink-400 dark:to-blue-400 bg-clip-text text-transparent inline-block"
+                      className="bg-gradient-to-r from-[#806cf0] via-[#9b8af2] to-[#6b56ea] dark:from-[#9b8af2] dark:via-[#c4bbf7] dark:to-[#806cf0] bg-clip-text text-transparent inline-block"
                     />
                   </div>
 
                 </div>
               </h1>
 
-              {/* <p className="text-lg sm:text-xl md:text-2xl text-gray-600 dark:text-gray-400 max-w-3xl mx-auto leading-relaxed font-light animate-fade-in animate-stagger-2">
-                From test generation to execution and analysis, Athena provides a complete suite of tools to streamline your quality assurance process.
-              </p> */}
+              <p className="text-lg sm:text-xl md:text-2xl text-gray-600 dark:text-gray-400 max-w-3xl mx-auto leading-relaxed font-light animate-fade-in animate-stagger-2">
+                Cleaner test runs. Faster fixes. Turn test chaos into team clarity with AI-powered observability.
+              </p>
 
 
             </div>
@@ -343,7 +297,7 @@ export const LandingPage = () => {
                   100%
                 </div>
                 <div className="text-sm text-gray-500 dark:text-gray-400 font-medium flex items-center justify-center gap-2">
-                  <PulsingDot color="purple" size="sm" />
+                  <PulsingDot color="red" size="sm" />
                   AI-Powered
                 </div>
               </div>
@@ -352,7 +306,7 @@ export const LandingPage = () => {
                   24/7
                 </div>
                 <div className="text-sm text-gray-500 dark:text-gray-400 font-medium flex items-center justify-center gap-2">
-                  <PulsingDot color="pink" size="sm" />
+                  <PulsingDot color="orange" size="sm" />
                   Monitoring
                 </div>
               </div>
@@ -469,7 +423,7 @@ export const LandingPage = () => {
                       <span className="text-sm text-gray-700 dark:text-gray-300">Live data sync</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
+                      <div className="w-2 h-2 bg-[#806cf0] rounded-full"></div>
                       <span className="text-sm text-gray-700 dark:text-gray-300">Performance analytics</span>
                     </div>
                   </div>
@@ -479,11 +433,11 @@ export const LandingPage = () => {
 
             {/* Getting Started Card */}
             <div className="group relative">
-              <div className="bg-gradient-to-br from-purple-50/80 to-purple-100/60 dark:from-purple-900/20 dark:to-purple-800/30 backdrop-blur-2xl rounded-3xl p-8 shadow-xl border border-purple-200/30 dark:border-purple-700/30 hover:shadow-2xl transition-all duration-500 transform hover:-translate-y-2 h-full">
+              <div className="bg-gradient-to-br from-violet-50/80 to-violet-100/60 dark:from-violet-950/20 dark:to-violet-900/30 backdrop-blur-2xl rounded-3xl p-8 shadow-xl border border-violet-200/30 dark:border-violet-800/30 hover:shadow-2xl transition-all duration-500 transform hover:-translate-y-2 h-full">
                 <div className="space-y-6 h-full flex flex-col">
                   <div className="flex items-center gap-4 mb-6">
-                    <div className="p-4 bg-purple-500/10 rounded-2xl">
-                      <Target className="h-8 w-8 text-purple-500" />
+                    <div className="p-4 bg-[#806cf0]/10 rounded-2xl">
+                      <Target className="h-8 w-8 text-[#806cf0] dark:text-[#9b8af2]" />
                     </div>
                     <div>
                       <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Get Started</h3>
@@ -492,7 +446,7 @@ export const LandingPage = () => {
                   </div>
 
                   <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-                    Join thousands of teams using Athena to unify their testing ecosystem
+                    Join thousands of teams using Playwright Clarity to unify their testing ecosystem
                     and gain actionable insights.
                   </p>
 
@@ -514,12 +468,12 @@ export const LandingPage = () => {
                   <div className="space-y-3 pt-4">
                     <button
                       onClick={() => navigate('/Hub')}
-                      className="w-full bg-purple-500 hover:bg-purple-600 text-white px-6 py-3 rounded-2xl font-medium transition-all duration-300 transform hover:scale-105"
+                      className="w-full bg-[#806cf0] hover:bg-[#6b56ea] text-white px-6 py-3 rounded-2xl font-medium transition-all duration-300 transform hover:scale-105"
                     >
                       Start with Reports Hub
                     </button>
                     <button
-                      onClick={() => navigate('/AllureObserve')}
+                      onClick={() => navigate('/ObservabilityHub')}
                       className="w-full bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm text-gray-900 dark:text-white px-6 py-3 rounded-2xl font-medium border border-gray-200/50 dark:border-gray-700/50 hover:bg-white/80 dark:hover:bg-gray-800/80 transition-all duration-300"
                     >
                       Explore Observability
@@ -604,10 +558,10 @@ export const LandingPage = () => {
         <div className="mb-32">
           <div className="text-center mb-16 space-y-4">
             <h2 className="text-4xl md:text-5xl font-light text-gray-900 dark:text-white">
-              AI-Powered Intelligence (coming soon)
+              AI-Powered Intelligence
             </h2>
             <p className="text-xl text-gray-600 dark:text-gray-400 max-w-3xl mx-auto font-light">
-              Advanced AI capabilities to analyze failures, predict issues, and provide intelligent solutions
+              Powered by GitHub Copilot SDK — real-time AI chat, 4 specialized agents, and natural language querying
             </p>
           </div>
 
@@ -621,14 +575,13 @@ export const LandingPage = () => {
                       <Search className="h-8 w-8 text-red-500" />
                     </div>
                     <div>
-                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">AI Failure Analysis</h3>
-                      <p className="text-gray-600 dark:text-gray-400 text-sm">Intelligent Root Cause Detection</p>
+                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">AI failure categorization</h3>
+                      <p className="text-gray-600 dark:text-gray-400 text-sm">Automated Test Intelligence</p>
                     </div>
                   </div>
 
                   <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-                    Advanced machine learning algorithms analyze Playwright test failures to identify patterns,
-                    root causes, and provide actionable insights for faster resolution.
+                    Stop manually analyzing test failures. Know exactly what broke. Get instant failure classification with confidence scores. Gets smarter with every test run.
                   </p>
 
                   <div className="space-y-3">
@@ -679,14 +632,13 @@ export const LandingPage = () => {
                       <FileText className="h-8 w-8 text-emerald-500" />
                     </div>
                     <div>
-                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Smart Code Suggestions</h3>
-                      <p className="text-gray-600 dark:text-gray-400 text-sm">AI-Generated Fix Recommendations</p>
+                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Smart recommendations</h3>
+                      <p className="text-gray-600 dark:text-gray-400 text-sm">Step-by-step AI Fixes</p>
                     </div>
                   </div>
 
                   <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-                    Get intelligent code suggestions and fixes based on failure analysis.
-                    AI generates context-aware solutions to resolve test issues automatically.
+                    Don't just find problems. Get automated insights and step-by-step code fixes that work to save hours of debugging time.
                   </p>
 
                   <div className="bg-gray-900 dark:bg-gray-800 rounded-2xl p-4 font-mono text-sm overflow-hidden">
@@ -711,7 +663,7 @@ export const LandingPage = () => {
                       <span className="text-sm text-gray-700 dark:text-gray-300">Multi-language support</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
+                      <div className="w-2 h-2 bg-[#e53535] rounded-full"></div>
                       <span className="text-sm text-gray-700 dark:text-gray-300">Best practice recommendations</span>
                     </div>
                   </div>
@@ -721,31 +673,30 @@ export const LandingPage = () => {
 
             {/* Predictive Analytics Card */}
             <div className="group relative">
-              <div className="bg-gradient-to-br from-purple-50/80 to-purple-100/60 dark:from-purple-900/20 dark:to-purple-800/30 backdrop-blur-2xl rounded-3xl p-8 shadow-xl border border-purple-200/30 dark:border-purple-700/30 hover:shadow-2xl transition-all duration-500 transform hover:-translate-y-2 h-full">
+              <div className="bg-gradient-to-br from-violet-50/80 to-violet-100/60 dark:from-violet-950/20 dark:to-violet-900/30 backdrop-blur-2xl rounded-3xl p-8 shadow-xl border border-violet-200/30 dark:border-violet-800/30 hover:shadow-2xl transition-all duration-500 transform hover:-translate-y-2 h-full">
                 <div className="space-y-6">
                   <div className="flex items-center gap-4 mb-6">
-                    <div className="p-4 bg-purple-500/10 rounded-2xl">
-                      <TrendingUp className="h-8 w-8 text-purple-500" />
+                    <div className="p-4 bg-[#806cf0]/10 rounded-2xl">
+                      <TrendingUp className="h-8 w-8 text-[#806cf0] dark:text-[#9b8af2]" />
                     </div>
                     <div>
-                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Predictive Analytics</h3>
-                      <p className="text-gray-600 dark:text-gray-400 text-sm">Future Failure Prevention</p>
+                      <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Test analytics that actually matter</h3>
+                      <p className="text-gray-600 dark:text-gray-400 text-sm">Stop drowning in data</p>
                     </div>
                   </div>
 
                   <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-                    Machine learning models predict potential test failures before they occur,
-                    helping teams proactively address issues and maintain high quality.
+                    Get insights that drive decisions: Flaky test tracking, slow test identification, environment comparison, and smart root cause analysis.
                   </p>
 
                   <div className="space-y-4">
                     <div className="bg-white/60 dark:bg-gray-800/60 rounded-2xl p-4 backdrop-blur-sm">
                       <div className="flex justify-between items-center mb-2">
                         <span className="text-sm font-medium text-gray-900 dark:text-white">Test Suite Stability</span>
-                        <span className="text-purple-600 dark:text-purple-400 font-semibold">92%</span>
+                        <span className="text-[#806cf0] dark:text-[#9b8af2] font-semibold">92%</span>
                       </div>
                       <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                        <div className="bg-purple-500 h-2 rounded-full" style={{ width: '92%' }}></div>
+                        <div className="bg-[#806cf0] h-2 rounded-full" style={{ width: '92%' }}></div>
                       </div>
                     </div>
 
@@ -762,15 +713,15 @@ export const LandingPage = () => {
 
                   <div className="space-y-3 pt-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
+                      <div className="w-2 h-2 bg-[#806cf0] rounded-full"></div>
                       <span className="text-sm text-gray-700 dark:text-gray-300">Trend analysis</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-pink-500 rounded-full"></div>
+                      <div className="w-2 h-2 bg-fuchsia-400 rounded-full"></div>
                       <span className="text-sm text-gray-700 dark:text-gray-300">Risk assessment</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-indigo-500 rounded-full"></div>
+                      <div className="w-2 h-2 bg-[#6b56ea] rounded-full"></div>
                       <span className="text-sm text-gray-700 dark:text-gray-300">Proactive alerts</span>
                     </div>
                   </div>
@@ -831,6 +782,50 @@ export const LandingPage = () => {
           </div>
         </div>
 
+        {/* Why Teams Choose Playwright Clarity Section */}
+        <div className="mb-32">
+          <div className="text-center mb-16 space-y-4">
+            <h2 className="text-4xl md:text-5xl font-light text-gray-900 dark:text-white">
+              Why Teams Choose Playwright Clarity
+            </h2>
+            <p className="text-xl text-gray-600 dark:text-gray-400 max-w-3xl mx-auto font-light">
+              Catch failures early, reduce noise from flakiness, and gain clarity on every test run.
+            </p>
+          </div>
+
+          <div className="grid lg:grid-cols-3 gap-8 max-w-7xl mx-auto">
+            <div className="bg-white/60 dark:bg-gray-800/60 backdrop-blur-xl rounded-3xl p-8 border border-gray-200/50 dark:border-gray-700/50 hover:shadow-xl transition-all duration-300">
+              <div className="w-12 h-12 bg-blue-500/10 rounded-2xl flex items-center justify-center mb-6">
+                <CheckCircle className="h-6 w-6 text-blue-500" />
+              </div>
+              <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">QA Engineers</h3>
+              <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+                Get detailed failure analysis with direct links to Playwright reports and automated flakiness tracking to stop chasing ghosts.
+              </p>
+            </div>
+
+            <div className="bg-white/60 dark:bg-gray-800/60 backdrop-blur-xl rounded-3xl p-8 border border-gray-200/50 dark:border-gray-700/50 hover:shadow-xl transition-all duration-300">
+              <div className="w-12 h-12 bg-emerald-500/10 rounded-2xl flex items-center justify-center mb-6">
+                <FileText className="h-6 w-6 text-emerald-500" />
+              </div>
+              <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Developers</h3>
+              <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+                See branch-specific failures with AI confidence scores to prioritize real pipeline bugs over transient test issues.
+              </p>
+            </div>
+
+            <div className="bg-white/60 dark:bg-gray-800/60 backdrop-blur-xl rounded-3xl p-8 border border-gray-200/50 dark:border-gray-700/50 hover:shadow-xl transition-all duration-300">
+              <div className="w-12 h-12 bg-purple-500/10 rounded-2xl flex items-center justify-center mb-6">
+                <TrendingUp className="h-6 w-6 text-purple-500" />
+              </div>
+              <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Managers</h3>
+              <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+                View ROI metrics, test stability trends, and blast radius impact to make data-driven decisions about team resources.
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Recent Test Executions - Dashboard Style Cards */}
         <div className="mb-32">
           <div className="text-center mb-16 space-y-4">
@@ -883,15 +878,15 @@ export const LandingPage = () => {
               <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">Comprehensive coverage</div>
             </GlowingCard>
 
-            <GlowingCard className="p-6" glowColor="purple">
-              <div className="text-4xl font-light text-purple-600 dark:text-purple-400 mb-2 flex items-center justify-center gap-2">
+            <GlowingCard className="p-6" glowColor="red">
+              <div className="text-4xl font-light text-[#e53535] dark:text-[#F04F50] mb-2 flex items-center justify-center gap-2">
                 <Award className="h-8 w-8" />
                 <CountUpPercentage value={observabilityStats.hasData ? observabilityStats.passRate : (previewData.passRate || 94)} delay={3000} duration={2500} />
               </div>
-              <div className="text-sm text-purple-600/70 dark:text-purple-400/70 font-medium">Success Rate</div>
+              <div className="text-sm text-[#e53535]/70 dark:text-[#F04F50]/70 font-medium">Success Rate</div>
               <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 {observabilityStats.hasData ? 'Live observability data' : 'Quality excellence'}
-                {observabilityStats.hasData && <div className="w-2 h-2 bg-purple-500 rounded-full inline-block ml-1 animate-pulse"></div>}
+                {observabilityStats.hasData && <div className="w-2 h-2 bg-[#e53535] rounded-full inline-block ml-1 animate-pulse"></div>}
               </div>
             </GlowingCard>
 
@@ -961,7 +956,7 @@ export const LandingPage = () => {
                       </Button>
                       <Button
                         variant="outline"
-                        onClick={() => navigate('/AllureObserve')}
+                        onClick={() => navigate('/ObservabilityHub')}
                         className="border-gray-300 dark:border-gray-600"
                       >
                         <Eye className="h-4 w-4 mr-2" />
@@ -990,9 +985,9 @@ export const LandingPage = () => {
                   </div>
                   <div>
                     <h3 className="text-xl font-light text-gray-900 dark:text-white">
-                      Athena
+                      Playwright Clarity
                     </h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Intelligence Hub</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Quality Intelligence Platform</p>
                   </div>
                 </div>
                 <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
@@ -1001,7 +996,7 @@ export const LandingPage = () => {
                 </p>
                 <div className="flex items-center gap-3">
                   <a
-                    href=""
+                    href="https://github.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1009,7 +1004,7 @@ export const LandingPage = () => {
                     <Github className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white" />
                   </a>
                   <a
-                    href=""
+                    href="https://twitter.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1017,7 +1012,7 @@ export const LandingPage = () => {
                     <Twitter className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-500" />
                   </a>
                   <a
-                    href=""
+                    href="https://linkedin.com"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
@@ -1025,7 +1020,7 @@ export const LandingPage = () => {
                     <Linkedin className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-blue-600" />
                   </a>
                   <a
-                    href=""
+                    href="mailto:support@Playwright.com"
                     className="p-3 bg-white/60 dark:bg-gray-800/60 backdrop-blur-sm hover:bg-white/80 dark:hover:bg-gray-800/80 rounded-2xl transition-all duration-300 group transform hover:-translate-y-1"
                   >
                     <Mail className="h-5 w-5 text-gray-600 dark:text-gray-400 group-hover:text-green-500" />
@@ -1046,7 +1041,7 @@ export const LandingPage = () => {
                     <ArrowRight className="h-3 w-3 group-hover:translate-x-1 transition-transform" />
                   </button>
                   <button
-                    onClick={() => navigate('/AllureObserve')}
+                    onClick={() => navigate('/ObservabilityHub')}
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group"
                   >
                     <Eye className="h-4 w-4" />
@@ -1076,22 +1071,26 @@ export const LandingPage = () => {
               <div className="space-y-6">
                 <h4 className="text-lg font-light text-gray-900 dark:text-white">Resources</h4>
                 <div className="space-y-3">
-                  <button
-                    onClick={() => navigate('/documentation')}
+                  <a
+                    href="/Reports/documentation"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group w-full text-left"
                   >
                     <FileText className="h-4 w-4" />
                     Documentation
                     <ArrowRight className="h-3 w-3 group-hover:translate-x-1 transition-transform" />
-                  </button>
-                  <button
-                    onClick={() => navigate('/api-reference')}
+                  </a>
+                  <a
+                    href="/Reports/documentation?section=api-dependencies"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group w-full text-left"
                   >
                     <Server className="h-4 w-4" />
                     API Reference
                     <ArrowRight className="h-3 w-3 group-hover:translate-x-1 transition-transform" />
-                  </button>
+                  </a>
                   <a
                     href=""
                     target="_blank"
@@ -1124,7 +1123,7 @@ export const LandingPage = () => {
                     className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-500 transition-all duration-300 group"
                   >
                     <Mail className="h-4 w-4" />
-                    {/* support@testingmaster.com */}
+                    {/* support@Playwright.com */}
                   </a>
                   <a
                     href="tel:+1-800-0000-0000"
@@ -1159,19 +1158,19 @@ export const LandingPage = () => {
             <div className="pt-8 border-t border-gray-200/50 dark:border-gray-700/50">
               <div className="flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
-                  <span>© 2025 Athena Intelligence Hub</span>
+                  <span>© 2025 Playwright Clarity</span>
                   <span className="hidden md:inline">•</span>
-                  <a href="/privacy" className="hover:text-blue-500 transition-colors">Privacy Policy</a>
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Privacy Policy</a>
                   <span className="hidden md:inline">•</span>
-                  <a href="/terms" className="hover:text-blue-500 transition-colors">Terms of Service</a>
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Terms of Service</a>
                   <span className="hidden md:inline">•</span>
-                  <a href="/security" className="hover:text-blue-500 transition-colors">Security</a>
+                  <a href="/security" target="_blank" rel="noopener noreferrer" className="hover:text-blue-500 transition-colors">Security</a>
                 </div>
 
                 <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                   <span>Made with</span>
                   <Heart className="h-4 w-4 text-red-500 fill-red-500 animate-pulse" />
-                  <span>by the Athena Team</span>
+                  <span>by the Playwright Clarity Team</span>
                 </div>
               </div>
 

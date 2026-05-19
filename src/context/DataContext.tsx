@@ -1,7 +1,7 @@
 
 import React, { createContext, useContext, useState, ReactNode, useEffect, useRef } from 'react';
 import { TestData, DataSource, TestBehavior } from '../types/behaviors';
-import { allureObserveService } from '@/services/allureObserveService';
+import { pwHistoryService } from '@/services/pwHistoryService';
 
 interface DataContextType {
   testData: TestData | null;
@@ -14,6 +14,8 @@ interface DataContextType {
   setDateRange: (range: { start: Date | null; end: Date | null }) => void;
   projectFilter: string;
   setProjectFilter: (project: string) => void;
+  selectedCategories: string[];
+  setSelectedCategories: (categories: string[]) => void;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
   preloadAllureData: () => Promise<void>;
@@ -53,22 +55,23 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     end: null,
   });
   const [projectFilter, setProjectFilter] = useState<string>('all');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const hasPreloadedRef = useRef(false); // Use ref to track preload status without causing re-renders
 
   // Function to preload Allure data in background (only for manual calls)
   const preloadAllureData = async () => {
     try {
-      console.log('� Manual refresh of Allure Observability data...');
-      
+      console.log('🔄 Manual refresh of Playwright History data...');
+
       // Don't set loading state for background preload
-      const data = await allureObserveService.refreshAllureData();
+      const data = await pwHistoryService.refreshAllureData();
       if (data) {
         setTestData(data);
-        console.log('✅ Allure Observability data refreshed successfully');
+        console.log('✅ Playwright History data refreshed successfully');
       }
     } catch (error) {
-      console.warn('⚠️ Manual refresh of Allure data failed:', error);
+      console.warn('⚠️ Manual refresh of Playwright data failed:', error);
       // Don't throw error - this is background loading, user shouldn't be interrupted
     }
   };
@@ -79,22 +82,22 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!hasPreloadedRef.current) {
       console.log('🎯 DataProvider mounted - initiating ONE-TIME background data preload');
       hasPreloadedRef.current = true;
-      
+
       // Delay the preload slightly to allow app to finish initial render
       const timer = setTimeout(async () => {
         try {
-          console.log('🚀 Starting ONE-TIME background preload of Allure Observability data...');
-          
-          const data = await allureObserveService.refreshAllureData();
+          console.log('🚀 Starting ONE-TIME background preload of Playwright History data...');
+
+          const data = await pwHistoryService.refreshAllureData();
           if (data) {
             setTestData(data);
-            console.log('✅ ONE-TIME Allure Observability data preloaded successfully in background');
+            console.log('✅ ONE-TIME Playwright History data preloaded successfully in background');
           }
         } catch (error) {
-          console.warn('⚠️ ONE-TIME background preload of Allure data failed (non-critical):', error);
+          console.warn('⚠️ ONE-TIME background preload of Playwright data failed (non-critical):', error);
         }
       }, 1500); // 1.5 second delay to let the app finish initial loading
-      
+
       return () => clearTimeout(timer);
     }
   }, []); // Empty dependency array ensures this runs only once
@@ -112,6 +115,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setDateRange,
         projectFilter,
         setProjectFilter,
+        selectedCategories,
+        setSelectedCategories,
         isLoading,
         setIsLoading,
         preloadAllureData,

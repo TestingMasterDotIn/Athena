@@ -2,22 +2,16 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
     Calendar as CalendarIcon,
-    Search,
-    FolderOpen,
-    XCircle,
-    ChevronDown,
-    BarChart3,
-    RefreshCw,
-    Download
+    Search, XCircle
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
+import { ProjectSelector } from '@/components/widgets/ProjectSelector';
 
 interface FilterBarProps {
     dateFilterMode: 'single' | 'range';
@@ -30,6 +24,8 @@ interface FilterBarProps {
     setEndDate: (date: Date | undefined) => void;
     selectedProject: string;
     setSelectedProject: (project: string) => void;
+    selectedCategories: string[];
+    setSelectedCategories: (categories: string[]) => void;
     searchQuery: string;
     setSearchQuery: (query: string) => void;
     projects: string[];
@@ -56,6 +52,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     setEndDate,
     selectedProject,
     setSelectedProject,
+    selectedCategories,
+    setSelectedCategories,
     searchQuery,
     setSearchQuery,
     projects,
@@ -78,21 +76,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             className="flex flex-col md:flex-row items-center justify-end gap-3 w-full"
         >
             {/* Project Filter */}
-            <div className="w-full md:w-48">
-                <Select value={selectedProject} onValueChange={setSelectedProject}>
-                    <SelectTrigger className="w-full h-9 bg-white dark:bg-slate-800 border-gray-200 dark:border-gray-700">
-                        <div className="flex items-center gap-2 truncate">
-                            <FolderOpen className="h-4 w-4 text-purple-500 shrink-0" />
-                            <SelectValue placeholder="All Projects" />
-                        </div>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All Projects</SelectItem>
-                        {projects.map(project => (
-                            <SelectItem key={project} value={project}>{project}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+            <div className="w-full md:w-auto">
+                <ProjectSelector
+                    reports={reports}
+                    selectedProject={selectedProject}
+                    onProjectChange={setSelectedProject}
+                    selectedCategories={selectedCategories}
+                    onCategoriesChange={setSelectedCategories}
+                />
             </div>
 
             {/* Date Filter */}

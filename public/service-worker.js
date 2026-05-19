@@ -1,7 +1,7 @@
-// Service Worker for Athena Testing Platform
-const CACHE_NAME = 'athena-v1';
-const API_CACHE_NAME = 'athena-api-v1';
-const IMAGE_CACHE_NAME = 'athena-images-v1';
+// Service Worker for Playwright Clarity
+const CACHE_NAME = 'clarity-v1';
+const API_CACHE_NAME = 'clarity-api-v1';
+const IMAGE_CACHE_NAME = 'clarity-images-v1';
 
 // Assets to cache on install
 const STATIC_ASSETS = [
@@ -249,7 +249,7 @@ self.addEventListener('push', (event) => {
   };
   
   event.waitUntil(
-    self.registration.showNotification('Athena Testing Platform', options)
+    self.registration.showNotification('Playwright Clarity', options)
   );
 });
 
@@ -258,6 +258,6 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   
   event.waitUntil(
-    clients.openWindow('/Reports/AllureObserve')
+    clients.openWindow('/Reports/ObservabilityHub')
   );
 });

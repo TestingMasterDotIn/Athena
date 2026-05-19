@@ -16,23 +16,8 @@ interface TestTimeSeriesChartProps {
 }
 
 const TestTimeSeriesChart: React.FC<TestTimeSeriesChartProps> = ({ tests }) => {
-  // Generate mock data if no tests available
-  const generateMockData = () => {
-    const days = 14;
-    return Array.from({ length: days }, (_, i) => {
-      const date = new Date();
-      date.setDate(date.getDate() - (days - i - 1));
-      return {
-        date: date.toISOString().split('T')[0],
-        passed: Math.floor(Math.random() * 20) + 10,
-        failed: Math.floor(Math.random() * 5),
-        timestamp: date.getTime()
-      };
-    });
-  };
-
   const processData = () => {
-    if (!tests || tests.length === 0) return generateMockData();
+    if (!tests || tests.length === 0) return [];
 
     // Group tests by runId (or date if runId missing)
     const groupedData = tests.reduce((acc, test) => {
@@ -74,6 +59,14 @@ const TestTimeSeriesChart: React.FC<TestTimeSeriesChartProps> = ({ tests }) => {
   };
 
   const data = processData();
+
+  if (data.length === 0) {
+    return (
+      <div className="h-64 w-full flex items-center justify-center text-slate-400 dark:text-slate-500 text-sm">
+        No execution data for the selected filters
+      </div>
+    );
+  }
 
   // Custom Tooltip
   const CustomTooltip = ({ active, payload, label }: any) => {

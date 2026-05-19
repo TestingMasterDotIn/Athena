@@ -14,7 +14,7 @@ export const FloatingElement: React.FC<FloatingElementProps> = ({
   className = ""
 }) => {
   return (
-    <div 
+    <div
       className={`animate-float ${className}`}
       style={{
         animationDelay: `${delay}s`,
@@ -44,10 +44,13 @@ export const GlowingCard: React.FC<GlowingCardProps> = ({
     pink: "shadow-pink-500/25",
     cyan: "shadow-cyan-500/25",
     emerald: "shadow-emerald-500/25",
+    navy: "shadow-[#003B5C]/25",
+    orange: "shadow-[#FF6A00]/25",
+    red: "shadow-[#e53535]/25",
   };
 
   return (
-    <div 
+    <div
       className={`
         relative overflow-hidden rounded-3xl backdrop-blur-2xl border border-white/20 dark:border-gray-700/30
         hover:shadow-2xl ${glowColors[glowColor as keyof typeof glowColors]} 
@@ -81,6 +84,8 @@ export const PulsingDot: React.FC<PulsingDotProps> = ({
     cyan: "bg-cyan-500",
     emerald: "bg-emerald-500",
     orange: "bg-orange-500",
+    navy: "bg-[#003B5C]",
+    red: "bg-[#e53535]",
   };
 
   const sizes = {
@@ -90,9 +95,9 @@ export const PulsingDot: React.FC<PulsingDotProps> = ({
   };
 
   return (
-    <div className={`
+    <span className={`
       ${sizes[size]} ${colors[color as keyof typeof colors]} 
-      rounded-full animate-pulse ${className}
+      rounded-full animate-pulse inline-block ${className}
     `} />
   );
 };
@@ -183,11 +188,11 @@ export const MorphingShape: React.FC<MorphingShapeProps> = ({ className = "" }) 
       >
         <defs>
           <linearGradient id="morphGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.6">
-              <animate attributeName="stop-color" values="#6366f1;#8b5cf6;#ec4899;#06b6d4;#6366f1" dur="8s" repeatCount="indefinite"/>
+            <stop offset="0%" stopColor="#e53535" stopOpacity="0.6">
+              <animate attributeName="stop-color" values="#e53535;#F04F50;#FF6A00;#06b6d4;#e53535" dur="8s" repeatCount="indefinite" />
             </stop>
-            <stop offset="100%" stopColor="#ec4899" stopOpacity="0.3">
-              <animate attributeName="stop-color" values="#ec4899;#06b6d4;#10b981;#f59e0b;#ec4899" dur="8s" repeatCount="indefinite"/>
+            <stop offset="100%" stopColor="#FF6A00" stopOpacity="0.3">
+              <animate attributeName="stop-color" values="#FF6A00;#06b6d4;#10b981;#F04F50;#FF6A00" dur="8s" repeatCount="indefinite" />
             </stop>
           </linearGradient>
         </defs>

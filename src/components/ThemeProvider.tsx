@@ -9,8 +9,8 @@ export function ThemeProviderWrapper({ children }: ThemeProviderWrapperProps) {
   return (
     <ThemeProvider
       attribute="class"
-      defaultTheme="system"
-      enableSystem
+      defaultTheme="light"
+      enableSystem={false}
       disableTransitionOnChange
     >
       {children}

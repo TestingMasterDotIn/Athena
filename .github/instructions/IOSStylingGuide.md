@@ -1,5 +1,5 @@
 # 🎨 LandingPage Styling Guide
-## Athena Platform - LandingPage Design System
+## Playwright Clarity - LandingPage Design System
 
 > **Version**: 1.0.0  
 > **Last Updated**: August 5, 2025  
@@ -96,7 +96,7 @@
 ```tsx
 // Main hero title
 <ShinyText 
-  text="Athena" 
+  text="Playwright Clarity" 
   disabled={false} 
   speed={3} 
   className="text-gray-900 dark:text-white"
@@ -373,7 +373,7 @@ import AnimatedAISvg from './AnimatedAISvg';
     <h1 className="text-5xl md:text-7xl lg:text-8xl font-light tracking-tight leading-none">
       <div className="animate-slide-in-left">
         <ShinyText 
-          text="Athena" 
+          text="Playwright Clarity" 
           disabled={false} 
           speed={3} 
           className="text-gray-900 dark:text-white"
