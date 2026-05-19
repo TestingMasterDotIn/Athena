@@ -219,7 +219,7 @@ export const LandingPage = () => {
                   {/* Orbiting elements */}
                   <div className="absolute -inset-8">
                     <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-4 h-4 bg-gradient-to-r from-[#806cf0] to-[#9b8af2] rounded-full animate-orbit-1 shadow-lg shadow-[#806cf0]/50"></div>
-                    <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-[#9b8af2] to-[#806cf0] rounded-full animate-orbit-2 shadow-lg shadow-[#9b8af2]/50"></div>
+                    <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-gradient-to-r from-[#806cf0] to-[#9b8af2] rounded-full animate-orbit-2 shadow-lg shadow-[#806cf0]/50"></div>
                     <div className="absolute top-1/2 left-0 transform -translate-y-1/2 w-3 h-3 bg-gradient-to-r from-[#806cf0] to-[#6b56ea] rounded-full animate-orbit-3 shadow-lg shadow-[#806cf0]/50"></div>
                     <div className="absolute top-1/2 right-0 transform -translate-y-1/2 w-4 h-4 bg-gradient-to-r from-[#9b8af2] to-[#806cf0] rounded-full animate-orbit-4 shadow-lg shadow-[#9b8af2]/50"></div>
                   </div>

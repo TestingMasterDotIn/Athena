@@ -1,10 +1,11 @@
 import React from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import ScrollingNavigation from '@/components/ScrollingNavigation';
-import { Search } from 'lucide-react';
+import { Search, BarChart2 } from 'lucide-react';
 
 const tabs = [
-  { id: 'search', label: 'Search Issues', icon: Search, path: '/jirahub' }
+  { id: 'search', label: 'Board', icon: Search, path: '/jirahub' },
+  { id: 'analytics', label: 'Analytics', icon: BarChart2, path: '/jirahub/analytics' },
 ];
 
 const Layout: React.FC = () => {
@@ -12,7 +13,9 @@ const Layout: React.FC = () => {
   const navigate = useNavigate();
 
   const currentTab =
-    tabs.find((t) => t.path === location.pathname)?.id ?? 'search';
+    tabs.find((t) => t.path === location.pathname)?.id ??
+    tabs.find((t) => location.pathname.startsWith(t.path) && t.path !== '/jirahub')?.id ??
+    'search';
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-cyan-50/30 dark:from-slate-950 dark:via-slate-900 dark:to-slate-800 relative overflow-hidden">

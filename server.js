@@ -227,6 +227,42 @@ app.all('/api/qtest/{*path}', async (req, res) => {
   }
 });
 
+app.all('/api/jira-agile/{*path}', async (req, res) => {
+  try {
+    const jiraUrl = process.env.VITE_JIRA_URL;
+    const jiraEmail = process.env.VITE_JIRA_EMAIL;
+    const jiraToken = process.env.VITE_JIRA_TOKEN;
+
+    if (!jiraUrl || !jiraEmail || !jiraToken) {
+      return res.status(503).json({ error: 'Jira is not configured on the server. Set VITE_JIRA_URL, VITE_JIRA_EMAIL, VITE_JIRA_TOKEN in .env.' });
+    }
+
+    const targetPath = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
+    const targetUrl = new URL(`${jiraUrl}/rest/agile/1.0/${targetPath}`);
+    Object.entries(req.query).forEach(([k, v]) => targetUrl.searchParams.set(k, String(v)));
+
+    const credentials = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+    const headers = {
+      'Authorization': `Basic ${credentials}`,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+
+    const upstream = await fetch(targetUrl.toString(), { method: req.method, headers });
+    const contentType = upstream.headers.get('content-type') || '';
+    res.status(upstream.status);
+    if (contentType.includes('application/json')) {
+      const data = await upstream.json();
+      res.json(data);
+    } else {
+      res.send(await upstream.text());
+    }
+  } catch (err) {
+    console.error('[Jira Agile Proxy] Error:', err.message);
+    res.status(502).json({ error: 'Jira agile proxy error', message: err.message });
+  }
+});
+
 app.all('/api/jira/{*path}', async (req, res) => {
   try {
     const jiraUrl = process.env.VITE_JIRA_URL;

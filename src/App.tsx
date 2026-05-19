@@ -8,7 +8,6 @@ import { DataProvider } from "@/context/DataContext";
 import Index from "./pages/Index";
 import Hub from "./pages/Hub";
 import AIHubLayout from "./pages/AIHub/Layout";
-import AIHubDashboard from "./pages/AIHub/Dashboard";
 import AIHubChat from "./pages/AIHub/Chat";
 import AIHubAgents from "./pages/AIHub/Agents";
 import AIHubInsights from "./pages/AIHub/Insights";
@@ -31,7 +30,8 @@ import QTestHubProjects from "./pages/QTestHub/Projects";
 import QTestHubTestCases from "./pages/QTestHub/TestCases";
 import QTestHubAnalytics from "./pages/QTestHub/Analytics";
 import JiraHubLayout from "./pages/JiraHub/Layout";
-import JiraHubSearch from "./pages/JiraHub/Search";
+import JiraHubSearch from "./pages/JiraHub/Dashboard";
+import JiraHubAnalytics from "./pages/JiraHub/Analytics";
 import AzHubLayout from "./pages/AzHub/Layout";
 import AzHubSearch from "./pages/AzHub/Search";
 import CICDHubLayout from "./pages/CICDHub/Layout";
@@ -65,8 +65,6 @@ const App = () => {
 
                 <Route path="/documentation" element={<Documentation />} />
                 <Route path="/AI" element={<AIHubLayout />}>
-                  <Route index element={<AIHubDashboard />} />
-                  <Route path="dashboard" element={<AIHubDashboard />} />
                   <Route path="chat" element={<AIHubChat />} />
                   <Route path="agents" element={<AIHubAgents />} />
                   <Route path="insights" element={<AIHubInsights />} />
@@ -92,6 +90,7 @@ const App = () => {
                 </Route>
                 <Route path="/jirahub" element={<JiraHubLayout />}>
                   <Route index element={<JiraHubSearch />} />
+                  <Route path="analytics" element={<JiraHubAnalytics />} />
                 </Route>
                 <Route path="/azhub" element={<AzHubLayout />}>
                   <Route index element={<AzHubSearch />} />
