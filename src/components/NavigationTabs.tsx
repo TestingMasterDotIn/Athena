@@ -67,7 +67,7 @@ if (testMgmtTool === 'qtest') {
 
 if (enableAiHub) {
   baseTabs.push({
-    path: '/AI',
+    path: '/AI/Chat',
     label: 'AI Hub',
     icon: <Brain className="h-4 w-4" />,
     color: 'emerald',

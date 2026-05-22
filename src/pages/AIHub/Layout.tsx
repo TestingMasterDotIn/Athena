@@ -9,7 +9,6 @@ import {
   Brain,
   Activity,
   History,
-  LayoutDashboard,
   Sparkles,
   CheckCircle2,
   XCircle,
@@ -17,7 +16,6 @@ import {
 import { useCopilotStatus } from '@/hooks/useCopilotStatus';
 
 const navigationItems = [
-  { id: 'dashboard', label: 'Dashboard', href: '/AI', icon: LayoutDashboard },
   { id: 'chat', label: 'Chat', href: '/AI/chat', icon: MessageSquare },
   { id: 'agents', label: 'AI Agents', href: '/AI/agents', icon: Bot },
   { id: 'insights', label: 'Insights', href: '/AI/insights', icon: Brain },
